@@ -2081,20 +2081,75 @@ def get_owner_dashboard_context():
     uid = session.get("user_id")
     user_display_name = session.get("display_name") or "Member"
     stats = fetch_owner_dashboard_stats(uid)
+    today = datetime.now(KL_TZ).date()
     return {
         "user_display_name": user_display_name,
         "owner_dashboard_payload": stats,
-        "owner_care_tips_payload": _owner_care_tips_with_stats(uid, stats),
+        "daily_bookings": fetch_daily_bookings(uid, today, role="owner"),
+        "daily_booking_date": today.strftime("%A, %d %B %Y"),
+        "booking_role": "owner",
     }
+
+
+def fetch_sitter_daily_bookings(user_id, today):
+    return fetch_daily_bookings(user_id, today, role="sitter")
+
+
+def fetch_daily_bookings(user_id, today, role):
+    """Confirmed assignments overlapping a Kuala Lumpur calendar day."""
+    if role not in ("owner", "sitter"):
+        raise ValueError("Unsupported booking role")
+    if not user_id:
+        return []
+    user_column = "s.owner_id" if role == "owner" else "s.approved_sitter_id"
+    day_start = datetime.combine(today, datetime.min.time())
+    day_end = day_start + timedelta(days=1)
+    conn = get_db()
+    try:
+        rows = conn.execute(
+            f"""
+            SELECT s.*, u.username AS owner_name, sitter.username AS sitter_name
+            FROM services s
+            JOIN users u ON u.user_id = s.owner_id
+            JOIN users sitter ON sitter.user_id = s.approved_sitter_id
+            WHERE {user_column} = ?
+              AND lower(s.status) IN ('approved', 'ongoing')
+              AND s.service_date <= ?
+            """,
+            (user_id, today.isoformat()),
+        ).fetchall()
+    finally:
+        conn.close()
+    bookings = []
+    for row in rows:
+        start = _parse_service_start(row["service_date"], row["service_time"])
+        duration = _service_duration_to_timedelta(row["duration"])
+        if not start or not duration:
+            continue
+        end = start + duration
+        if start < day_end and end > day_start:
+            booking = dict(row)
+            booking["start_label"] = _format_service_time(row["service_time"])
+            booking["continues_today"] = start < day_start
+            booking["end_label"] = (
+                f"{_format_service_date(end.date().isoformat())}, "
+                f"{_format_service_time(end.strftime('%H:%M'))}"
+            )
+            bookings.append((start, booking))
+    bookings.sort(key=lambda item: (item[0], item[1]["service_id"]))
+    return [booking for _, booking in bookings]
 
 
 def get_sitter_dashboard_context():
     uid = session.get("user_id")
     stats = fetch_sitter_dashboard_stats(uid)
+    today = datetime.now(KL_TZ).date()
     return {
         "sitter_display_name": session.get("display_name") or "Member",
         "sitter_dashboard_payload": stats,
-        "sitter_care_tips_payload": _sitter_care_tips_with_stats(uid, stats),
+        "booking_role": "sitter",
+        "daily_bookings": fetch_sitter_daily_bookings(uid, today),
+        "daily_booking_date": today.strftime("%A, %d %B %Y"),
     }
 
 

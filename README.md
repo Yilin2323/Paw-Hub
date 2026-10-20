@@ -42,6 +42,7 @@ In addition, the platform includes a **rule-based chatbot** that guides users th
 - 📋 Pet care service posting and management
 - 📥 Service application system
 - Booking-time conflict checks with popup warnings (no separate Schedule page)
+- Today's Bookings on owner and sitter dashboards, including confirmed overnight and multi-day bookings, in Malaysia time
 - ✅ Applicant approval and rejection
 - ⭐ Review and rating system
 - 📊 Dashboard for both roles

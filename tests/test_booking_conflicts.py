@@ -3,6 +3,7 @@ import importlib
 import sqlite3
 import tempfile
 import unittest
+from datetime import date
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 from pathlib import Path
@@ -63,9 +64,59 @@ class BookingConflictTests(unittest.TestCase):
             "applicant_name": "Jason", "applicant_phone": "0123456789",
             "applicant_gender": "Male", "experience_years": "2", "applicant_age": "28"})
 
+    def test_daily_bookings_filter_sort_and_overnight_boundaries(self):
+        self.service(901, time="14:00", status="approved", sitter=3)
+        self.service(902, time="9:00 AM", status="approved", sitter=3)
+        self.service(903, time="23:00", date="2099-06-14", status="ongoing", sitter=3)
+        self.service(904, time="22:00", date="2099-06-14", status="approved", sitter=3)
+        self.service(905, status="completed", sitter=3)
+        self.service(906, status="pending", sitter=3)
+        self.service(907, status="approved", sitter=2)
+        self.service(908, date="2099-06-16", status="approved", sitter=3)
+        bookings = self.module.fetch_sitter_daily_bookings(3, date(2099, 6, 15))
+        self.assertEqual([b["service_id"] for b in bookings], [903, 902, 901])
+        self.assertTrue(bookings[0]["continues_today"])
+        self.assertFalse(bookings[1]["continues_today"])
+
+    def test_daily_booking_dashboard_empty_and_populated(self):
+        self.login("sitter")
+        response = self.client.get("/sitter")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"No bookings scheduled for today.", response.data)
+        today = self.module.datetime.now(self.module.KL_TZ).date().isoformat()
+        self.service(901, date=today, status="approved", sitter=3)
+        response = self.client.get("/sitter")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"Today's Bookings", response.data)
+        self.assertIn(b"Care instructions", response.data)
+        self.assertIn(b"Cheras", response.data)
+        self.assertNotIn(b"No bookings scheduled for today.", response.data)
+
     def messages(self):
         with self.client.session_transaction() as session:
             return str(session.get("_flashes", []))
+
+    def test_owner_daily_bookings_and_dashboard_privacy(self):
+        self.login("owner")
+        response = self.client.get("/")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"No bookings scheduled for today.", response.data)
+        today = self.module.datetime.now(self.module.KL_TZ).date()
+        self.service(901, date=today.isoformat(), status="approved", sitter=3)
+        self.service(902, date=today.isoformat(), status="approved", sitter=3)
+        self.conn.execute("UPDATE services SET owner_id = 3, description = 'Private booking instructions' WHERE service_id = 902")
+        self.conn.commit()
+        bookings = self.module.fetch_daily_bookings(2, today, role="owner")
+        self.assertEqual([b["service_id"] for b in bookings], [901])
+        response = self.client.get("/")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"Cheras", response.data)
+        self.assertNotIn(b"Private booking instructions", response.data)
+        self.assertIn(b"Sitter:", response.data)
+        self.assertNotIn(b"care-tips", response.data)
+        self.login("sitter")
+        response = self.client.get("/sitter")
+        self.assertNotIn(b"care-tips", response.data)
 
     def test_overlapping_confirmed_booking_blocks_submission(self):
         self.service(10, status="ongoing", sitter=3)

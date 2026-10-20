@@ -60,6 +60,8 @@
   </div>
 </div>
 
+{% include "_daily_bookings.html" %}
+
 <!-- Charts Section -->
 <div class="row g-4 mb-4">
 
@@ -108,41 +110,11 @@
 </div>
 
 
-<!-- Pet Care Tips -->
-<div class="card dash-smart-tips-card border-0 rounded-4 shadow-sm">
-  <div class="card-body p-4">
-
-    <div class="d-flex align-items-center gap-3 mb-3">
-      <div class="pet-tips-icon">
-        <i class="bi bi-heart"></i>
-      </div>
-
-      <div>
-        <h6 class="fw-semibold mb-1 dash-smart-tips-title">
-          Pet Care Tips
-        </h6>
-
-      </div>
-    </div>
-
-    <ul id="pet-care-tips"
-        class="list-unstyled dash-smart-tips-list mb-0"
-        role="list">
-    </ul>
-
-  </div>
-</div>
-
-<script type="application/json" id="pawhub-owner-care-tips-json">{{ owner_care_tips_payload | tojson }}</script>
 <script type="application/json" id="pawhub-owner-dashboard-json">{{ owner_dashboard_payload | tojson }}</script>
 <script>
-  window.PAWHUB_OWNER_CARE_TIPS = JSON.parse(
-    document.getElementById("pawhub-owner-care-tips-json").textContent
-  );
   window.PAWHUB_OWNER_DASHBOARD = JSON.parse(
     document.getElementById("pawhub-owner-dashboard-json").textContent
   );
 </script>
 <script src="{{ url_for('static', filename='js/owner_dashboard.js') }}"></script>
-<script src="{{ url_for('static', filename='js/pet_care_tips.js') }}"></script>
 {% endblock %}
