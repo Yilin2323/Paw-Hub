@@ -44,7 +44,7 @@ class ChatbotRulesTests(unittest.TestCase):
                      ("menu", "apply", "problems", "conflict")):
             for source, target in zip(path, path[1:]):
                 self.assertIn(target, [c["value"] for c in reply_to(source)["options"]])
-        self.assertIn("Pending applications may overlap", reply_to("conflict")["reply"])
+        self.assertIn("Pending applications block overlapping applications", reply_to("conflict")["reply"])
 
 
 if __name__ == "__main__":

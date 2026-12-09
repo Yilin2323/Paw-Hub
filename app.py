@@ -1384,8 +1384,10 @@ def _parse_service_start(service_date, service_time):
     return None
 
 
-def _sitter_booking_time_error(conn, sitter_id, service, service_id):
-    """Check confirmed assignments; adjacent slots and pending applications are allowed."""
+def _sitter_booking_time_error(
+    conn, sitter_id, service, service_id, *, include_pending=False
+):
+    """Check assignments and, when applying, pending applications; allow adjacent slots."""
     start = _parse_service_start(service["service_date"], service["service_time"])
     duration = _service_duration_to_timedelta(service["duration"])
     if not start or not duration:
@@ -1399,7 +1401,19 @@ def _sitter_booking_time_error(conn, sitter_id, service, service_id):
         """,
         (sitter_id, service_id),
     ).fetchall()
-    for booking in bookings:
+    pending_bookings = []
+    if include_pending:
+        pending_bookings = conn.execute(
+            """
+            SELECT s.service_date, s.service_time, s.duration
+            FROM services s
+            JOIN applications a ON a.service_id = s.service_id
+            WHERE a.sitter_id = ? AND s.service_id != ?
+              AND lower(a.status) = 'pending' AND lower(s.status) = 'pending'
+            """,
+            (sitter_id, service_id),
+        ).fetchall()
+    for booking in bookings + pending_bookings:
         booked_start = _parse_service_start(
             booking["service_date"], booking["service_time"]
         )
@@ -1407,6 +1421,8 @@ def _sitter_booking_time_error(conn, sitter_id, service, service_id):
         if not booked_start or not booked_duration:
             return "An existing booking has invalid times. Please resolve it before booking another service."
         if start < booked_start + booked_duration and booked_start < end:
+            if include_pending:
+                return "Time conflict: this service overlaps with an existing booking or pending application. You cannot apply for this service."
             return "Time conflict: this service overlaps with an existing confirmed booking. You cannot apply for this service."
     return None
 
@@ -1665,6 +1681,13 @@ def fetch_sitter_service_partition(sitter_id):
                 continue
             card = _service_row_to_card_for_sitter(r)
             card["alreadyApplied"] = sid_svc in pending_apply_ids
+            card["applicationBlockedReason"] = (
+                _sitter_booking_time_error(
+                    conn, sitter_id, r, sid_svc, include_pending=True
+                )
+                if not card["alreadyApplied"]
+                else None
+            )
             browse_cards.append(card)
         upcoming_cards = []
         for r in up_rows:
@@ -2344,7 +2367,7 @@ def _build_admin_ai_insights(payload):
 
 
 def fetch_admin_analytics_payload():
-    """Aggregates for admin analytics (SQLite): trends, sitters, services, AI-style insights."""
+    """Aggregates for admin analytics (SQLite)"""
     conn = get_db()
     try:
         total_services = int(
@@ -3815,7 +3838,9 @@ def sitter_apply_service(sid):
             flash("You have already applied for this service.", "warning")
             return redirect(url_for("sitter_services"))
 
-        time_error = _sitter_booking_time_error(conn, sitter_id, svc, sid)
+        time_error = _sitter_booking_time_error(
+            conn, sitter_id, svc, sid, include_pending=True
+        )
         if time_error:
             flash(time_error, "danger")
             return redirect(url_for("sitter_services"))
@@ -3873,7 +3898,11 @@ def chatbot_message():
     from chatbot.rules import reply_to
 
     # Static help only: the session gate requires no database lookup.
-    if not session.get("user_id") or session.get("role") not in {"owner", "sitter", "admin"}:
+    if not session.get("user_id") or session.get("role") not in {
+        "owner",
+        "sitter",
+        "admin",
+    }:
         return jsonify({"reply": "Please log in to use Paw Hub Assistant."}), 401
 
     payload = request.get_json(silent=True)

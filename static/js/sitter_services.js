@@ -458,6 +458,18 @@
         done.setAttribute("aria-disabled", "true");
         done.textContent = "Applied";
         actions.appendChild(done);
+      } else if (item.applicationBlockedReason) {
+        var blocked = document.createElement("button");
+        blocked.type = "button";
+        blocked.className = "os-btn os-btn--ghost";
+        blocked.disabled = true;
+        blocked.textContent = "Unavailable";
+        blocked.title = item.applicationBlockedReason;
+        actions.appendChild(blocked);
+        var reason = document.createElement("p");
+        reason.className = "small text-danger mb-0";
+        reason.textContent = item.applicationBlockedReason;
+        actions.appendChild(reason);
       } else {
         var btn = document.createElement("button");
         btn.type = "button";

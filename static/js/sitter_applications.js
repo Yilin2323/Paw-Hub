@@ -166,7 +166,7 @@
       }
       if (isApproved && email) {
         detailsHtml +=
-          "<div><dt>Email</dt><dd class=\"text-break\">" + esc(email) + "</dd></div>";
+          "<div class=\"oa-detail-span\"><dt>Email</dt><dd class=\"text-break\">" + esc(email) + "</dd></div>";
       }
       detailsHtml += "</dl>";
 

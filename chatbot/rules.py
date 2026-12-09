@@ -59,7 +59,7 @@ def reply_to(option):
         options = [choice("after_apply", "Explain application statuses"), choice("find_jobs", "Look for another job")]
     elif option == "conflict":
         title = "Time conflict"
-        text = "A job cannot overlap an approved or ongoing job assigned to you. Compare its date, start time, and duration with your Upcoming services.\n\nChoose a job at another time. Pending applications may overlap, but availability is checked again when an owner approves one."
+        text = "A job cannot overlap an approved or ongoing job assigned to you, or another pending application. Compare its date, start time, and duration with your Upcoming services and pending Applications.\n\nChoose a job at another time. Pending applications block overlapping applications. Rejected applications and completed services do not block new applications. Availability is checked again when an owner approves a booking."
         options = [choice("find_jobs", "Find another job"), choice("problems", "A different problem")]
     elif option == "missing_apply":
         title = "Cannot find Apply"

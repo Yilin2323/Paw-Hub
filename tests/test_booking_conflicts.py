@@ -132,13 +132,71 @@ class BookingConflictTests(unittest.TestCase):
         self.apply(11)
         self.assertIn("Application sent", self.messages())
 
-    def test_pending_applications_and_completed_bookings_do_not_reserve_time(self):
+    def test_pending_application_blocks_overlapping_submission_and_card(self):
         self.service(10)
         self.application(20, 10)
+        self.service(12)
+        self.apply(12)
+        self.assertIn("Time conflict", self.messages())
+        self.assertEqual(self.conn.execute("SELECT count(*) FROM applications").fetchone()[0], 1)
+        self.notification.assert_not_called()
+        with self.module.app.test_request_context():
+            cards = self.module.fetch_sitter_service_partition(3)["browse"]
+        card = next(c for c in cards if c["id"] == 12)
+        self.assertIn("pending application", card["applicationBlockedReason"])
+
+    def test_rejected_applications_and_completed_bookings_do_not_reserve_time(self):
+        self.service(10)
+        self.application(20, 10)
+        self.conn.execute("UPDATE applications SET status='rejected' WHERE application_id=20")
+        self.conn.commit()
         self.service(11, status="completed", sitter=3)
         self.service(12)
         self.apply(12)
         self.assertIn("Application sent", self.messages())
+
+    def test_pending_adjacent_application_is_allowed(self):
+        self.service(10)
+        self.application(20, 10)
+        self.service(11, time="16:00")
+        self.apply(11)
+        self.assertIn("Application sent", self.messages())
+
+    def test_pending_multiday_application_blocks_next_day(self):
+        self.service(10, time="23:00", duration="2 Days")
+        self.application(20, 10)
+        self.service(11, time="00:30", date="2099-06-16")
+        self.apply(11)
+        self.assertIn("Time conflict", self.messages())
+        self.notification.assert_not_called()
+
+    def test_other_sitter_pending_application_does_not_block(self):
+        self.service(10)
+        self.application(20, 10)
+        self.conn.execute("UPDATE applications SET sitter_id=99 WHERE application_id=20")
+        self.conn.commit()
+        self.service(11)
+        self.apply(11)
+        self.assertIn("Application sent", self.messages())
+
+    def test_concurrent_overlapping_applications_only_create_one(self):
+        self.service(10)
+        self.service(11)
+        ready = Barrier(2)
+
+        def apply(sid):
+            client = self.module.app.test_client()
+            with client.session_transaction() as session:
+                session.update(user_id=3, role="sitter")
+            ready.wait(timeout=5)
+            return client.post(f"/sitter/services/{sid}/apply", data={
+                "applicant_name": "Jason", "applicant_phone": "0123456789",
+                "applicant_gender": "Male", "experience_years": "2", "applicant_age": "28",
+            }).status_code
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            self.assertEqual(list(pool.map(apply, (10, 11))), [302, 302])
+        self.assertEqual(self.conn.execute("SELECT count(*) FROM applications").fetchone()[0], 1)
 
     def test_overnight_and_multiday_overlap(self):
         for duration in ("2 Hours", "2 Days"):

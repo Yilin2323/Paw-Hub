@@ -54,9 +54,11 @@ In addition, the platform includes a **rule-based chatbot** that guides users th
 ## Booking-time rules
 
 Sitters cannot apply for a service that overlaps a confirmed assignment (a service
-assigned to them with `approved` or `ongoing` status). Pending applications do not
-reserve time, and completed services do not block it. An owner approving an
-application triggers the same check again, so a sitter who became unavailable
+assigned to them with `approved` or `ongoing` status) or a pending application for
+another pending service. Rejected applications and completed services do not block
+new applications. Conflicting listings show a disabled button with the reason.
+An owner approving an
+application rechecks confirmed assignments, so a sitter who became unavailable
 while waiting cannot be double-booked. A rejected action shows a popup warning
 without changing the application or assignment.
 
