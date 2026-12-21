@@ -1069,6 +1069,10 @@ body {
     padding-right: 4.75rem;
   }
 
+  .auth-card--signup .custom-input::placeholder {
+    font-size: 0.8125rem;
+  }
+
   .password-toggle-btn {
     position: absolute;
     top: 50%;
