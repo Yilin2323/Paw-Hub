@@ -97,7 +97,7 @@
             <input type="number" name="salary" min="1" step="0.01" class="form-control custom-input" required>
           </div>
 
-          <div class="col-12">
+          <div class="col-12" id="full-address-field">
             <label class="form-label fw-semibold">
               Full Address
               <span class="badge bg-success ms-2 fw-normal" style="font-size:0.7rem;">Private</span>
@@ -107,6 +107,20 @@
             <div class="form-text text-muted">
               <i class="bi bi-lock-fill me-1"></i>Only shown to your <strong>approved sitter</strong>. 
             </div>
+          </div>
+
+          <div class="col-12" id="taxi-address-fields" hidden>
+            <div class="row g-4">
+              <div class="col-md-6">
+                <label for="pickup-address" class="form-label fw-semibold">Pickup Address</label>
+                <input id="pickup-address" name="pickup_address" type="text" class="form-control custom-input" maxlength="255" placeholder="Enter the full pickup address">
+              </div>
+              <div class="col-md-6">
+                <label for="destination-address" class="form-label fw-semibold">Destination Address</label>
+                <input id="destination-address" name="destination_address" type="text" class="form-control custom-input" maxlength="255" placeholder="Enter the full destination address">
+              </div>
+            </div>
+            <div class="form-text text-muted"><i class="bi bi-lock-fill me-1"></i>Both addresses are required and only shown to your <strong>approved sitter</strong>.</div>
           </div>
 
           <div class="col-12">
@@ -128,6 +142,29 @@
 
 <script>
   (function () {
+    var form = document.querySelector('form[action="{{ url_for("create_service") }}"]');
+    var savedValues = {{ request.form.to_dict() | tojson }};
+    Object.keys(savedValues).forEach(function (name) {
+      var field = form.elements.namedItem(name);
+      if (field) field.value = savedValues[name];
+    });
+    var serviceType = form.elements.namedItem("service_type");
+    function syncTaxiAddresses() {
+      var isTaxi = serviceType.value === "Pet Taxi";
+      document.getElementById("taxi-address-fields").hidden = !isTaxi;
+      document.getElementById("full-address-field").hidden = isTaxi;
+      form.elements.namedItem("full_address").disabled = isTaxi;
+      ["pickup_address", "destination_address"].forEach(function (name) {
+        var field = form.elements.namedItem(name);
+        field.disabled = !isTaxi;
+        field.required = isTaxi;
+      });
+    }
+    serviceType.addEventListener("change", syncTaxiAddresses);
+    syncTaxiAddresses();
+    form.addEventListener("submit", function (event) {
+      if (!form.reportValidity()) event.preventDefault();
+    });
     var dateEl = document.getElementById("service-date");
     var timeEl = document.getElementById("service-time");
     if (!dateEl || !timeEl) return;

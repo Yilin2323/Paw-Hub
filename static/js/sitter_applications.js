@@ -166,7 +166,11 @@
       }
       detailsHtml += "</dl>";
 
-      if (isApproved) {
+      if (isApproved && app.serviceType === "Pet Taxi" && (app.pickupAddress || app.destinationAddress)) {
+        detailsHtml += "<div class='alert alert-success py-2 small mt-2 mb-0 text-break'>" +
+          "<div><strong>Pickup Address: </strong>" + esc(app.pickupAddress || "—") + "</div>" +
+          "<div><strong>Destination Address: </strong>" + esc(app.destinationAddress || "—") + "</div></div>";
+      } else if (isApproved) {
         var fullAddr = (app.fullAddress || "").trim();
         detailsHtml += fullAddr
           ? "<div class='alert alert-success py-2 small mt-2 mb-0'>" +

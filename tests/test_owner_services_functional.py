@@ -57,11 +57,46 @@ class OwnerServicesFunctionalTests(unittest.TestCase):
         result = self.invoke('/owner/create-service', 'create_service', self.module.create_service, data=self.form)
         self.assert_redirect(result)
         self.assertEqual(self.queries(), [(
-            "INSERT INTO services ( owner_id, pet_type, service_type, number_of_pets, service_date, service_time, duration, location, salary, description, status, full_address ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)",
-            (42, 'Cat', 'Pet Sitting', 2, '2026-12-15', '14:00', '2 Hours', 'Cheras', 80.5, 'Feed twice.', '12 Test Road'))])
+            "INSERT INTO services ( owner_id, pet_type, service_type, number_of_pets, service_date, service_time, duration, location, salary, description, status, full_address, pickup_address, destination_address ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)",
+            (42, 'Cat', 'Pet Sitting', 2, '2026-12-15', '14:00', '2 Hours', 'Cheras', 80.5, 'Feed twice.', '12 Test Road', None, None))])
         self.flash.assert_called_once_with('Your service is live. Sitters can now apply.', 'success')
         self.render.assert_not_called()
         self.assert_write_closed()
+
+    def test_taxi_addresses_are_saved(self):
+        self.form.update(service_type='Pet Taxi', pickup_address=' 12 Pickup Road ',
+                         destination_address=' 34 Destination Road ')
+        result = self.invoke('/owner/create-service', 'create_service', self.module.create_service, data=self.form)
+        self.assert_redirect(result)
+        self.assertEqual(self.queries()[0][1][-3:], (None, '12 Pickup Road', '34 Destination Road'))
+
+    def test_taxi_requires_both_addresses(self):
+        for pickup, destination in [('', 'Destination'), ('Pickup', '  '), ('', '')]:
+            with self.subTest(pickup=pickup, destination=destination):
+                self.render.reset_mock()
+                self.flash.reset_mock()
+                self.assert_invalid_creation(dict(self.form, service_type='Pet Taxi',
+                    pickup_address=pickup, destination_address=destination),
+                    'Please enter both pickup and destination addresses for Pet Taxi.')
+
+    def test_taxi_addresses_only_reach_approved_sitter(self):
+        for status in ('pending', 'rejected', 'approved'):
+            with self.subTest(status=status):
+                self.conn.execute.return_value.fetchall.return_value = [dict(
+                    application_id=1, status=status, service_type='Pet Taxi', pet_type='Cat',
+                    number_of_pets=1, service_date='2026-12-15', service_time='14:00',
+                    location='Cheras', salary=80, owner_name='Owner', owner_phone='',
+                    owner_email='', owner_avatar_filename=None, full_address=None,
+                    pickup_address='Pickup', destination_address='Destination')]
+                with self.module.app.test_request_context('/'):
+                    result = self.module.fetch_sitter_applications_payload(3)[0]
+                self.assertEqual(result['pickupAddress'], 'Pickup' if status == 'approved' else '')
+                self.assertEqual(result['destinationAddress'], 'Destination' if status == 'approved' else '')
+
+    def test_taxi_rejects_long_address(self):
+        self.assert_invalid_creation(dict(self.form, service_type='Pet Taxi',
+            pickup_address='x' * 256, destination_address='Destination'),
+            'Pickup and destination addresses must be 255 characters or fewer.')
 
     def assert_invalid_creation(self, form, message):
         result = self.invoke('/owner/create-service', 'create_service', self.module.create_service, data=form)

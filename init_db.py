@@ -57,6 +57,8 @@ def init_db():
         location TEXT NOT NULL CHECK (location IN ('Petaling Jaya', 'Bukit Bintang', 'Bukit Jalil', 'Puchong', 'Cheras')),
         salary REAL NOT NULL CHECK (salary > 0),
         description TEXT,
+        pickup_address TEXT,
+        destination_address TEXT,
         full_address TEXT,  -- Exact address: only revealed to approved sitter for privacy
         status TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'ongoing', 'completed')) DEFAULT 'pending',
         approved_sitter_id INTEGER,

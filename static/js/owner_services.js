@@ -275,7 +275,7 @@
       var note = document.createElement("p");
       note.className = "os-card__desc os-card__desc--muted";
       note.innerHTML =
-        "A sitter is assigned. When the visit is finished, open <strong>Applications</strong> and use <strong>Mark as complete</strong>.";
+        "A sitter is assigned. When the service is finished, open <strong>Applications</strong> and click <strong>Mark as complete</strong>.";
       art.appendChild(note);
 
       container.appendChild(art);

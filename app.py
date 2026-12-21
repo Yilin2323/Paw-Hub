@@ -509,6 +509,19 @@ def ensure_applications_applicant_age_schema():
         conn.close()
 
 
+def ensure_services_taxi_addresses_schema():
+    conn = get_db()
+    try:
+        cols = {row[1] for row in conn.execute("PRAGMA table_info(services)")}
+        if cols:
+            for column in ("pickup_address", "destination_address"):
+                if column not in cols:
+                    conn.execute(f"ALTER TABLE services ADD COLUMN {column} TEXT")
+            conn.commit()
+    finally:
+        conn.close()
+
+
 def _migrate_services_booking_reminder_column(conn):
     """Add booking_reminder_sent for one-day-before reminders (matches init_db fresh installs)."""
     if not conn.execute(
@@ -625,6 +638,7 @@ def ensure_notifications_legacy_application_fix():
 ensure_users_email_otp_schema()
 ensure_applications_applicant_age_schema()
 ensure_services_booking_reminder_schema()
+ensure_services_taxi_addresses_schema()
 ensure_services_end_reminder_schema()
 ensure_notifications_title_schema()
 ensure_notifications_legacy_application_fix()
@@ -1904,7 +1918,7 @@ def fetch_sitter_applications_payload(sitter_id):
             """
             SELECT a.application_id, a.status,
                    s.service_type, s.pet_type, s.number_of_pets, s.service_date, s.service_time,
-                   s.location, s.salary, s.full_address,
+                   s.location, s.salary, s.full_address, s.pickup_address, s.destination_address,
                    o.username AS owner_name, o.phone_number AS owner_phone,
                    o.email AS owner_email,
                    o.avatar_filename AS owner_avatar_filename
@@ -1938,6 +1952,14 @@ def fetch_sitter_applications_payload(sitter_id):
                     # PRIVACY: Full address is only sent to the frontend if this application is 'approved'.
                     # For pending or rejected applications, fullAddress is returned as an empty string
                     # so the sitter cannot see the address until the owner officially approves them.
+                    "pickupAddress": (
+                        (r["pickup_address"] or "").strip()
+                        if (r["status"] or "").lower() == "approved" else ""
+                    ),
+                    "destinationAddress": (
+                        (r["destination_address"] or "").strip()
+                        if (r["status"] or "").lower() == "approved" else ""
+                    ),
                     "fullAddress": (
                         (r["full_address"] or "").strip()
                         if (r["status"] or "").lower() == "approved"
@@ -3445,6 +3467,19 @@ def create_service():
         # It is stored privately and only shown to the approved sitter (never shown on the public listing).
         full_address = (request.form.get("full_address") or "").strip()
 
+        pickup_address = ""
+        destination_address = ""
+        if service_type == "Pet Taxi":
+            pickup_address = (request.form.get("pickup_address") or "").strip()
+            destination_address = (request.form.get("destination_address") or "").strip()
+            if not pickup_address or not destination_address:
+                flash("Please enter both pickup and destination addresses for Pet Taxi.", "danger")
+                return render_template("create_service.html"), 400
+            if len(pickup_address) > 255 or len(destination_address) > 255:
+                flash("Pickup and destination addresses must be 255 characters or fewer.", "danger")
+                return render_template("create_service.html"), 400
+            full_address = ""
+
         # Whitelists keep options aligned with dropdown UI and protect DB integrity.
         allowed_pet = {"Dog", "Cat", "Rabbit", "Bird"}
         allowed_svc = {
@@ -3493,9 +3528,9 @@ def create_service():
                 INSERT INTO services (
                     owner_id, pet_type, service_type, number_of_pets,
                     service_date, service_time, duration, location, salary,
-                    description, status, full_address
+                    description, status, full_address, pickup_address, destination_address
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)
                 """,
                 (
                     uid,
@@ -3509,6 +3544,8 @@ def create_service():
                     salary,
                     description,
                     full_address or None,
+                    pickup_address or None,
+                    destination_address or None,
                 ),
             )
             conn.commit()
