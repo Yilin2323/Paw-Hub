@@ -3361,9 +3361,7 @@ def owner_service_review(sid):
         flash("Thanks — your review was saved.", "success")
         create_notification(
             int(sitter_id),
-            f"The pet parent just left you a {rating}-star review. "
-            "Open your applications or profile when you have a moment to see what they said.",
-            "success",
+            f"The pet parent just left you a {rating}-star review. " "success",
         )
     except sqlite3.IntegrityError:
         conn.rollback()

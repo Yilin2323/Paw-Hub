@@ -213,7 +213,6 @@
       '<div class="oa-star-rating" role="radiogroup" aria-label="Your rating">' +
       stars +
       "</div>" +
-      '<p class="oa-star-hint">Hover stars to preview, click to set your rating.</p>' +
       "</div>"
     );
   }
@@ -394,7 +393,6 @@
           '<div class="oa-card__actions oa-card__actions--complete">' +
           '<button type="button" class="oa-cta-pill oa-cta-pill--theme oa-btn--mark-complete">' +
           "Mark as complete</button>" +
-          '<p class="oa-complete-hint">Use this when the booked visit is finished.</p>' +
           "</div>";
       } else if (jobDone) {
         if (app.reviewEligible) {
@@ -444,7 +442,7 @@
               '">Comment <span class="oa-label-opt">(optional)</span></label>' +
               '<textarea class="oa-review-form__textarea" id="oa-comment-' +
               esc(String(app.applicationId)) +
-              '" name="review_comment" rows="3" maxlength="2000" placeholder="How did the visit go?"></textarea>' +
+              '" name="review_comment" rows="3" maxlength="2000" placeholder="How did the service go?"></textarea>' +
               '<div class="oa-review-form__actions">' +
               '<button type="submit" class="oa-cta-pill oa-cta-pill--green">Save review</button>' +
               "</div></form></div></div></div>";
