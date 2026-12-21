@@ -1,11 +1,16 @@
 (function () {
-  const SERVICE_DONUT_COLORS = [
-    "#93c5fd",
-    "#3b82f6",
-    "#2563eb",
-    "#1d4ed8",
-    "#0e7490",
-  ];
+  // Okabe–Ito colour-blind-friendly palette, keyed by service for stable colours.
+  const SERVICE_DONUT_COLORS = {
+    "Pet Sitting": "#0072B2", // Blue
+    "Pet Day Care": "#E69F00", // Orange
+    "Pet Taxi": "#009E73", // Bluish green
+    "Pet Training": "#CC79A7", // Reddish purple
+    "Dog Walking": "#D55E00", // Vermilion
+  };
+
+  function serviceColor(item) {
+    return SERVICE_DONUT_COLORS[item.label] || "#64748B";
+  }
 
   function buildConicGradient(items) {
     const total = items.reduce((sum, item) => sum + item.value, 0);
@@ -15,13 +20,13 @@
     }
 
     let currentAngle = 0;
-    const stops = items.map((item, index) => {
+    const stops = items.map((item) => {
       const sliceAngle = (item.value / total) * 360;
       const start = currentAngle;
       const end = currentAngle + sliceAngle;
       currentAngle = end;
 
-      return `${SERVICE_DONUT_COLORS[index % SERVICE_DONUT_COLORS.length]} ${start}deg ${end}deg`;
+      return `${serviceColor(item)} ${start}deg ${end}deg`;
     });
 
     return `conic-gradient(${stops.join(", ")})`;
@@ -39,13 +44,13 @@
 
     let currentAngle = 0;
     const stops = [];
-    items.forEach((item, index) => {
+    items.forEach((item) => {
       const sliceAngle = (item.value / total) * 360 * t;
       const start = currentAngle;
       const end = currentAngle + sliceAngle;
       currentAngle = end;
       stops.push(
-        `${SERVICE_DONUT_COLORS[index % SERVICE_DONUT_COLORS.length]} ${start}deg ${end}deg`
+        `${serviceColor(item)} ${start}deg ${end}deg`
       );
     });
     if (currentAngle < 359.98) {
@@ -270,7 +275,7 @@
       left.className = "d-flex align-items-center gap-2 min-w-0";
       const dot = document.createElement("span");
       dot.className = "dash-legend-dot flex-shrink-0";
-      dot.style.background = SERVICE_DONUT_COLORS[index % SERVICE_DONUT_COLORS.length];
+      dot.style.background = serviceColor(item);
       const label = document.createElement("span");
       label.className = "dash-legend-label text-truncate";
       label.textContent = item.label;
