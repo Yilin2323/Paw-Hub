@@ -17,15 +17,11 @@
     return "oa-badge oa-badge--pending";
   }
 
-  /** Bootstrap Icons class (no `bi` prefix on return) for service_type labels from the server. */
-  function serviceTypeIconBi(serviceType) {
-    var t = (serviceType || "").toLowerCase();
-    if (t.indexOf("dog walking") !== -1) return "bi-signpost-2";
-    if (t.indexOf("pet sitting") !== -1) return "bi-house-heart";
-    if (t.indexOf("day care") !== -1) return "bi-brightness-high";
-    if (t.indexOf("taxi") !== -1) return "bi-truck";
-    if (t.indexOf("training") !== -1) return "bi-mortarboard";
-    return "bi-stars";
+  /** Animal icon for the request's pet type. */
+  function petTypeIcon(petType) {
+    var icons = { dog: "🐶", cat: "🐱", rabbit: "🐰", bird: "🐦" };
+    var type = String(petType || "").trim().toLowerCase();
+    return Object.prototype.hasOwnProperty.call(icons, type) ? icons[type] : "🐾";
   }
 
   function statusFilterFromHash() {
@@ -194,7 +190,7 @@
 
       var nPets = Number(app.pets) || 1;
       var petWord = nPets === 1 ? "pet" : "pets";
-      var svcIcon = serviceTypeIconBi(app.serviceType);
+      var svcIcon = petTypeIcon(app.petType);
       var sitterChips =
         '<div class="oa-card__chips">' +
         '<span class="oa-chip oa-chip--svc">' +
@@ -221,9 +217,9 @@
         "</div>" +
         "<div>" +
         '<div class="oa-service-title-row">' +
-        '<span class="oa-service-type-icon" aria-hidden="true"><i class="bi ' +
+        '<span class="oa-service-type-icon" aria-hidden="true">' +
         svcIcon +
-        '"></i></span>' +
+        '</span>' +
         '<h3 class="oa-name">' +
         esc(app.serviceType) +
         "</h3></div>" +

@@ -65,14 +65,11 @@
     return "oa-badge oa-badge--pending";
   }
 
-  function serviceTypeIconBi(serviceType) {
-    var t = (serviceType || "").toLowerCase();
-    if (t.indexOf("dog walking") !== -1) return "bi-signpost-2";
-    if (t.indexOf("pet sitting") !== -1) return "bi-house-heart";
-    if (t.indexOf("day care") !== -1) return "bi-brightness-high";
-    if (t.indexOf("taxi") !== -1) return "bi-truck";
-    if (t.indexOf("training") !== -1) return "bi-mortarboard";
-    return "bi-stars";
+  /** Animal icon for the request's pet type. */
+  function petTypeIcon(petType) {
+    var icons = { dog: "🐶", cat: "🐱", rabbit: "🐰", bird: "🐦" };
+    var type = String(petType || "").trim().toLowerCase();
+    return Object.prototype.hasOwnProperty.call(icons, type) ? icons[type] : "🐾";
   }
 
   function hashToFilter() {
@@ -465,13 +462,13 @@
 
       var nPets = Number(app.pets) || 1;
       var petWord = nPets === 1 ? "pet" : "pets";
-      var svcIcon = serviceTypeIconBi(app.serviceType);
+      var svcIcon = petTypeIcon(app.petType);
       var chipsHtml =
         '<div class="oa-card__chips">' +
         '<span class="oa-chip oa-chip--svc">' +
-        '<i class="bi ' +
+        '<span class="oa-chip__icon" aria-hidden="true">' +
         svcIcon +
-        ' oa-chip__icon" aria-hidden="true"></i>' +
+        '</span>' +
         esc(app.serviceType) +
         "</span>";
       if (app.petType) {
