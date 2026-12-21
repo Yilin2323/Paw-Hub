@@ -96,7 +96,7 @@
           "</span></span>" +
           '<span class="text-muted small flex-shrink-0">' +
           avg +
-          " ★ (" +
+          ' <span class="text-warning">★</span> (' +
           (s.reviewCount || 0) +
           ")</span></li>"
         );
