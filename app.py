@@ -2247,11 +2247,14 @@ def fetch_admin_applications_rows():
                 s.location,
                 s.service_date,
                 o.username AS owner_username,
-                sit.username AS sitter_username
+                sit.username AS sitter_username,
+                review.rating AS service_rating
             FROM applications a
             INNER JOIN services s ON s.service_id = a.service_id
             INNER JOIN users o ON o.user_id = s.owner_id
             INNER JOIN users sit ON sit.user_id = a.sitter_id
+            LEFT JOIN reviews review ON review.service_id = a.service_id
+                AND review.sitter_id = a.sitter_id
             ORDER BY a.application_id DESC
             """
         ).fetchall()
@@ -2288,7 +2291,7 @@ def fetch_admin_applications_rows():
                     "date": date_display,
                     "status": st_label,
                     "message": desc or "No message provided.",
-                    "isSuspicious": len(desc) < 8,
+                    "rating": r["service_rating"],
                     "applicantPhone": (r["applicant_phone"] or "").strip(),
                     "applicantAge": app_age,
                     "sitterAccountName": sitter_acct or "—",

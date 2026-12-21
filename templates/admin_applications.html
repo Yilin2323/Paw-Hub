@@ -88,7 +88,7 @@
             {% set oc = (ot[0] if ot else '?')|upper %}
             {% set sc = (st[0] if st else '?')|upper %}
             <tr
-              class="au-row aa-data-row{% if row.isSuspicious %} au-row--warn{% endif %}"
+              class="au-row aa-data-row"
               data-aa-id="{{ row.id }}"
               data-aa-search="{{ row.searchBlob|e }}"
               data-aa-status="{{ row.status }}"

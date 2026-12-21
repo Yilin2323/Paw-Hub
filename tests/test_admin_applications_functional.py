@@ -12,10 +12,11 @@ def sql(s):
 SELECT = '''SELECT a.application_id, a.applicant_name, a.applicant_phone,
  a.applicant_gender, a.experience_years, a.applicant_age, a.short_description,
  a.status, a.applied_at, s.service_id, s.service_type, s.pet_type, s.location,
- s.service_date, o.username AS owner_username, sit.username AS sitter_username
+ s.service_date, o.username AS owner_username, sit.username AS sitter_username, review.rating AS service_rating
  FROM applications a INNER JOIN services s ON s.service_id = a.service_id
  INNER JOIN users o ON o.user_id = s.owner_id
- INNER JOIN users sit ON sit.user_id = a.sitter_id ORDER BY a.application_id DESC'''
+ INNER JOIN users sit ON sit.user_id = a.sitter_id
+ LEFT JOIN reviews review ON review.service_id = a.service_id AND review.sitter_id = a.sitter_id ORDER BY a.application_id DESC'''
 DELETE = 'DELETE FROM applications WHERE application_id = ?'
 
 
@@ -47,12 +48,12 @@ class AdminApplicationsFunctionalTests(unittest.TestCase):
         return dict(application_id=aid, applicant_name=' '+sitter+' ', applicant_phone=' 0123456789 ',
             applicant_gender='Male', experience_years=2, applicant_age='28', short_description=message,
             status=status, applied_at=None, service_id=aid+100, service_type='Pet Sitting', pet_type='Cat',
-            location='Cheras', service_date='2026-12-15', owner_username=owner, sitter_username=sitter)
+            location='Cheras', service_date='2026-12-15', owner_username=owner, sitter_username=sitter, service_rating=None)
 
     def expected(self, aid=201, status='Pending', owner='Alice', sitter='Jason', message='Careful sitter'):
         return dict(applicationId=aid, id=str(aid), serviceTitle='Cat · Pet Sitting', ownerName=owner,
             sitterName=sitter, serviceType='Pet Sitting', date='15 December 2026', status=status,
-            message=message or 'No message provided.', isSuspicious=len(message)<8,
+            message=message or 'No message provided.', rating=None,
             applicantPhone='0123456789', applicantAge=28, sitterAccountName=sitter, location='Cheras',
             searchBlob=f'cat · pet sitting {owner.lower()} {sitter.lower()} pet sitting {status.lower()}' +
                 (' '+message.lower() if message else ''))
@@ -77,9 +78,16 @@ class AdminApplicationsFunctionalTests(unittest.TestCase):
     def test_FUT040_02_no_applications(self):
         self.assert_listing([], [])
 
-    def test_FUT040_03_statuses_and_message_flag(self):
+    def test_FUT040_03_statuses_without_message_flag(self):
         self.assert_listing([self.row(203, 'rejected', message=''), self.row(202, 'approved'), self.row()],
             [self.expected(203, 'Rejected', message=''), self.expected(202, 'Approved'), self.expected()])
+
+    def test_service_rating_is_included(self):
+        row = self.row(status='approved')
+        row['service_rating'] = 5
+        expected = self.expected(status='Approved')
+        expected['rating'] = 5
+        self.assert_listing([row], [expected])
 
     def assert_delete(self, aid, affected):
         self.conn.execute.return_value.rowcount = affected

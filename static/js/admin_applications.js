@@ -74,31 +74,12 @@
       statusLabel = "Rejected";
     }
 
-    var warningHtml = "";
-    if (a.isSuspicious) {
-      warningHtml =
-        '<div class="alert alert-danger d-flex align-items-center mb-4 py-2 px-3 small rounded-3" role="alert">' +
-        '<i class="bi bi-exclamation-triangle-fill me-2 fs-5"></i>' +
-        '<div><strong>Flag:</strong> Short or empty application message — review carefully.</div></div>';
-    }
-
-    var phone = escHtml(a.applicantPhone || "—");
     var loc = escHtml(a.location || "—");
-    var sitterAcct = escHtml(a.sitterAccountName || "—");
     var oc = escHtml((a.ownerName || "?").charAt(0));
     var sc = escHtml((a.sitterName || "?").charAt(0));
 
     modalBody.innerHTML =
-      warningHtml +
-      '<div class="row mb-3"><div class="col-sm-4 fw-bold text-secondary small text-uppercase">App ID</div>' +
-      '<div class="col-sm-8 font-monospace">' +
-      escHtml(a.id) +
-      "</div></div>" +
-      '<div class="row mb-3"><div class="col-sm-4 fw-bold text-secondary small text-uppercase">Service</div>' +
-      '<div class="col-sm-8 fw-medium">' +
-      escHtml(a.serviceTitle) +
-      "</div></div>" +
-      '<div class="row mb-3"><div class="col-sm-4 fw-bold text-secondary small text-uppercase">Type</div>' +
+      '<div class="row mb-3"><div class="col-sm-4 fw-bold text-secondary small text-uppercase">Service Type</div>' +
       '<div class="col-sm-8">' +
       escHtml(a.serviceType) +
       "</div></div>" +
@@ -123,31 +104,17 @@
       "</span> " +
       escHtml(a.ownerName) +
       "</div></div>" +
-      '<div class="row mb-3 align-items-center"><div class="col-sm-4 fw-bold text-secondary small text-uppercase">Sitter (applicant)</div>' +
+      '<div class="row mb-3 align-items-center"><div class="col-sm-4 fw-bold text-secondary small text-uppercase">Sitter</div>' +
       '<div class="col-sm-8 d-flex align-items-center gap-2">' +
       '<span class="aa-avatar mini sitter">' +
       sc +
       "</span> " +
       escHtml(a.sitterName) +
       "</div></div>" +
-      '<div class="row mb-4"><div class="col-sm-4 fw-bold text-secondary small text-uppercase">Sitter account</div>' +
+      '<div class="row mb-3"><div class="col-sm-4 fw-bold text-secondary small text-uppercase">Rating</div>' +
       '<div class="col-sm-8">' +
-      sitterAcct +
-      "</div></div>" +
-      '<div class="row mb-4"><div class="col-sm-4 fw-bold text-secondary small text-uppercase">Applicant phone</div>' +
-      '<div class="col-sm-8">' +
-      phone +
-      "</div></div>" +
-      '<div class="row mb-4"><div class="col-sm-4 fw-bold text-secondary small text-uppercase">Applicant age</div>' +
-      '<div class="col-sm-8">' +
-      (a.applicantAge != null && !isNaN(Number(a.applicantAge))
-        ? escHtml(String(a.applicantAge))
-        : "—") +
-      "</div></div>" +
-      '<div class="mb-2 mt-2 fw-bold text-secondary small text-uppercase">Message content</div>' +
-      '<div class="p-3 bg-light border rounded-3 text-break aa-modal-message">' +
-      escHtml(a.message || "No message provided.") +
-      "</div>";
+      (a.rating != null ? escHtml(a.rating) + " / 5" : "Not rated yet") +
+      "</div></div>";
 
     modal.hidden = false;
     modal.setAttribute("aria-hidden", "false");
