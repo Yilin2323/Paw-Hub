@@ -21,6 +21,7 @@ class EmailVerificationTests(unittest.TestCase):
                         otp_code_hash='STORED_HASH',
                         otp_expires_at='2026-10-28T04:10:00',
                         otp_last_sent_at='2026-10-28T03:58:00')
+        self.send_email = self.module.send_otp_email
         self.mocks = {}
         for name in ('get_user_by_id', 'get_db', 'render_template',
                      'check_password_hash', 'generate_password_hash', 'send_otp_email'):
@@ -159,6 +160,19 @@ class EmailVerificationTests(unittest.TestCase):
         self.conn.execute.assert_not_called()
         self.conn.commit.assert_not_called()
         self.conn.close.assert_called_once_with()
+
+
+    def test_sender_name_keeps_configured_address(self):
+        with patch.object(self.module, '_mail_credentials', return_value=('sender@gmail.com', 'secret')), \
+                patch.object(self.module, 'MAIL_USE_SSL', True), \
+                patch.object(self.module.smtplib, 'SMTP_SSL') as factory:
+            smtp = factory.return_value.__enter__.return_value
+            for purpose in ('signup', 'password_reset'):
+                ok, error = self.send_email('alice@example.com', '123456', purpose)
+                self.assertTrue(ok, error)
+                msg = smtp.send_message.call_args.args[0]
+                self.assertEqual(str(msg['From']), 'Paw Hub <sender@gmail.com>')
+                smtp.login.assert_called_with('sender@gmail.com', 'secret')
 
 
 if __name__ == '__main__':

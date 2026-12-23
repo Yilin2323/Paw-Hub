@@ -8,6 +8,7 @@ import threading
 import time
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
+from email.utils import formataddr
 from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
 
@@ -707,7 +708,7 @@ def send_otp_email(to_address, otp_code, purpose):
         )
     msg = EmailMessage()
     msg["Subject"] = subject
-    msg["From"] = from_addr
+    msg["From"] = formataddr(("Paw Hub", from_addr))
     msg["To"] = to_address
     msg.set_content(body_text)
 
