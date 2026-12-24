@@ -130,7 +130,7 @@
     var rows = data.popularServices || [];
     if (!rows.length) {
       ul.innerHTML =
-        '<li class="text-muted small">No service listings yet.</li>';
+        '<li class="text-muted small">No completed services yet.</li>';
       return;
     }
     var maxC = Math.max.apply(

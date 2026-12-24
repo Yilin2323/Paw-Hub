@@ -11,7 +11,7 @@ QUERIES = [
     'SELECT COUNT(*) AS c FROM reviews',
     "SELECT strftime('%Y-%m', created_at, '+8 hours') AS ym, COUNT(*) AS c FROM users WHERE role IN ('owner', 'sitter') AND created_at IS NOT NULL GROUP BY ym",
     "SELECT u.username AS un, u.user_id, AVG(r.rating) AS avg_r, COUNT(*) AS n FROM reviews r INNER JOIN users u ON u.user_id = r.sitter_id WHERE u.role = 'sitter' GROUP BY r.sitter_id ORDER BY avg_r DESC, n DESC, u.username COLLATE NOCASE, u.user_id",
-    'SELECT service_type AS st, COUNT(*) AS c FROM services GROUP BY service_type ORDER BY c DESC',
+    "SELECT service_type AS st, COUNT(*) AS c FROM services WHERE lower(status) = 'completed' GROUP BY service_type ORDER BY c DESC",
 ]
 
 
@@ -45,6 +45,11 @@ class AdminAnalyticsFunctionalTests(unittest.TestCase):
             monthlyRegistrations=[{'ym': '2026-10', 'label': 'Oct 2026', 'users': 0}],
             topSitters=[], attentionSitters=[], popularServices=[])
         payload.update(changes)
+        rows = payload['popularServices']
+        present = {row['serviceType'] for row in rows}
+        for name in ('Pet Sitting', 'Pet Day Care', 'Pet Taxi', 'Pet Training', 'Dog Walking'):
+            if name not in present:
+                rows.append({'serviceType': name, 'count': 0})
         return payload
 
     def assert_payload(self, expected):
@@ -65,6 +70,26 @@ class AdminAnalyticsFunctionalTests(unittest.TestCase):
         self.db.assert_called_once_with()
         self.conn.close.assert_called_once_with()
         self.conn.commit.assert_not_called()
+
+    def test_dashboard_and_analytics_show_only_completed_jobs(self):
+        popular = [{'st': 'Pet Day Care', 'c': 5}, {'st': 'Pet Training', 'c': 2}]
+        self.fixture(services=10, popular=popular)
+        analytics = self.module.fetch_admin_analytics_payload()
+        self.conn.reset_mock()
+        cursors = [MagicMock() for _ in range(5)]
+        cursors[3].fetchall.return_value = popular
+        cursors[4].fetchall.return_value = []
+        self.conn.execute.side_effect = cursors
+        dashboard = self.module.fetch_admin_dashboard_payload()
+        self.assertEqual(' '.join(self.conn.execute.call_args_list[3].args[0].split()), QUERIES[-1])
+        counts = {item['label']: item['value'] for item in dashboard['serviceTypes']}
+        self.assertEqual(sum(counts.values()), 7)
+        self.assertEqual(analytics['totalServices'], 10)
+        for item in analytics['popularServices']:
+            self.assertEqual(counts[item['serviceType']], item['count'])
+        self.assertEqual(counts, {'Pet Sitting': 0, 'Pet Day Care': 5, 'Pet Taxi': 0,
+                                  'Pet Training': 2, 'Dog Walking': 0})
+        self.assertEqual(len(analytics['popularServices']), 5)
 
     def test_FUT043_01_total_services(self):
         self.fixture(services='12')

@@ -1021,6 +1021,23 @@ def _format_activity_timestamp(ts):
         return s
 
 
+def _admin_completed_job_counts(conn):
+    """Completed jobs by service type, highest count first."""
+    rows = conn.execute(
+        """
+        SELECT service_type AS st, COUNT(*) AS c
+        FROM services
+        WHERE lower(status) = 'completed'
+        GROUP BY service_type
+        ORDER BY c DESC
+        """
+    ).fetchall()
+    counts = {row["st"]: int(row["c"]) for row in rows}
+    for label in ADMIN_SERVICE_TYPE_ORDER:
+        counts.setdefault(label, 0)
+    return counts
+
+
 def fetch_admin_dashboard_payload():
     """Aggregates for admin dashboard (SQLite)."""
     conn = get_db()
@@ -1043,20 +1060,10 @@ def fetch_admin_dashboard_payload():
             ).fetchone()["c"]
         )
 
-        counts_by_type = {}
-        for row in conn.execute(
-            """
-            SELECT service_type AS st, COUNT(*) AS c
-            FROM services
-            WHERE lower(status) = 'completed'
-            GROUP BY service_type
-            """
-        ):
-            counts_by_type[row["st"]] = int(row["c"])
-
+        counts_by_type = _admin_completed_job_counts(conn)
         service_types = [
-            {"label": label, "value": int(counts_by_type.get(label, 0))}
-            for label in ADMIN_SERVICE_TYPE_ORDER
+            {"label": label, "value": counts_by_type[label]}
+            for label in dict.fromkeys((*ADMIN_SERVICE_TYPE_ORDER, *counts_by_type))
         ]
 
         activity_rows = conn.execute(
@@ -2354,9 +2361,10 @@ def _build_admin_ai_insights(payload):
     if pop and pop[0]["count"] > 0:
         top = pop[0]
         runner = pop[1]["count"] if len(pop) > 1 else 0
-        if total_svc > 0 and top["count"] >= max(2, (total_svc + 2) // 3):
+        completed = sum(item["count"] for item in pop)
+        if top["count"] >= max(2, (completed + 2) // 3):
             lines.append(
-                f"{top['serviceType']} makes up a large share of listings; prioritise sitter coverage for this category."
+                f"{top['serviceType']} makes up a large share of completed jobs; prioritise sitter coverage for this category."
             )
         if runner > 0 and top["count"] >= runner * 2:
             lines.append(
@@ -2465,16 +2473,9 @@ def fetch_admin_analytics_payload():
                 attention_sitters.append(sitter)
         attention_sitters.sort(key=lambda sitter: sitter["avgRating"])
 
-        pop_rows = conn.execute(
-            """
-            SELECT service_type AS st, COUNT(*) AS c
-            FROM services
-            GROUP BY service_type
-            ORDER BY c DESC
-            """
-        ).fetchall()
         popular_services = [
-            {"serviceType": r["st"], "count": int(r["c"])} for r in pop_rows
+            {"serviceType": label, "count": count}
+            for label, count in _admin_completed_job_counts(conn).items()
         ]
 
         popular_name = "—"

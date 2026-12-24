@@ -136,19 +136,19 @@
 
     const shell = pieEl.closest(".dashboard-donut-shell");
 
-    if (items.length === 0 || total === 0) {
+    if (items.length === 0) {
       if (shell) {
         shell.classList.remove("dash-donut-shell--enter");
       }
       pieEl.style.background = "#e2e8f0";
-      pieEl.setAttribute("aria-label", "No completed jobs by service type yet.");
-      legendEl.innerHTML = `<li class="text-muted small">No completed jobs by service type yet.</li>`;
+      pieEl.setAttribute("aria-label", "No completed services yet.");
+      legendEl.innerHTML = `<li class="text-muted small">No completed services yet.</li>`;
       return;
     }
 
     pieEl.setAttribute(
       "aria-label",
-      "Completed jobs by service type: " +
+      "Completed services by service type: " +
         items.map((i) => `${i.label} ${i.value}`).join(", ")
     );
 
@@ -188,7 +188,7 @@
 
       const count = document.createElement("span");
       count.className = "dash-legend-count flex-shrink-0";
-      const percentage = Math.round((item.value / total) * 100);
+      const percentage = total ? Math.round((item.value / total) * 100) : 0;
       const formatCount = (value) => `${Math.round(value)} (${percentage}%)`;
       count.textContent = formatCount(reduced ? item.value : 0);
 
