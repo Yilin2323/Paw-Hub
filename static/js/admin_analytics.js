@@ -96,9 +96,7 @@
           "</span></span>" +
           '<span class="text-muted small flex-shrink-0">' +
           avg +
-          ' <i class="bi bi-star text-warning" aria-hidden="true"></i> (' +
-          (s.reviewCount || 0) +
-          ")</span></li>"
+          ' <i class="bi bi-star-fill text-warning" aria-hidden="true"></i></span></li>'
         );
       })
       .join("");
