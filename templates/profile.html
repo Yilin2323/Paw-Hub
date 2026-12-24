@@ -51,7 +51,6 @@
     {# CHANGE: Right column — intro line + meta pills; password block now includes Current / New / Confirm; actions: Cancel (resets form + preview) and Save Changes. #}
     <div class="col-lg-8 col-xl-9">
       <div class="card p-4 rounded-4 shadow-sm border-0 h-100">
-        {% include "includes/pawhub_flash_profile.html" %}
 
         <form id="profile-form" method="post" action="{{ url_for('profile') }}" enctype="multipart/form-data" novalidate>
           <div class="profile-meta-row mt-3">
