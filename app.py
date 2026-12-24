@@ -26,6 +26,7 @@ from flask_socketio import SocketIO, join_room
 from werkzeug.security import check_password_hash, generate_password_hash
 
 import care_tips_behavior
+from chatbot.rules import reply_to
 
 _APP_DIR = os.path.dirname(os.path.abspath(__file__))
 AVATAR_MAX_BYTES = 5 * 1024 * 1024
@@ -2086,6 +2087,7 @@ def inject_auth():
         "is_sitter": role == "sitter",
         "is_admin": role == "admin",
         "logged_in": bool(role),
+        "chat_menu": reply_to("menu", role) if role in ("owner", "sitter", "admin") else None,
         "header_avatar_url": header_avatar_url,
         "notification_unread_count": unread,
         "account_role_label": (
@@ -3935,15 +3937,13 @@ def sitter_applications():
 
 @app.route("/chatbot/message", methods=["POST"])
 def chatbot_message():
-    from chatbot.rules import reply_to
-
     # Static help only: the session gate requires no database lookup.
     if not session.get("user_id") or session.get("role") not in {
         "owner",
         "sitter",
         "admin",
     }:
-        return jsonify({"reply": "Please log in to use Paw Hub Assistant."}), 401
+        return jsonify({"reply": "Your session has expired."}), 401
 
     payload = request.get_json(silent=True)
     if not isinstance(payload, dict):
@@ -3952,7 +3952,7 @@ def chatbot_message():
     if not isinstance(option, str) or not option or len(option) > 200:
         return jsonify({"reply": "Please choose a help option."}), 400
 
-    return jsonify({"mode": "rule_based", **reply_to(option)})
+    return jsonify({"mode": "rule_based", **reply_to(option, session["role"])})
 
 
 @app.route("/notifications")

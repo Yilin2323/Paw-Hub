@@ -5,7 +5,8 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const input = JSON.parse(fs.readFileSync(0, 'utf8'));
 const rootPath = path.resolve(__dirname, '..');
-const template = fs.readFileSync(path.join(rootPath, 'templates/chabot.html'), 'utf8');
+const template = input.template;
+const [first, second] = input.path;
 let focused = null;
 class Element {
   constructor(tag='div') { this.tagName=tag; this.attrs={}; this.children=[]; this.listeners={}; this.dataset={}; this.style={}; this.className=''; this.disabled=false; }
@@ -47,6 +48,7 @@ for(const match of template.matchAll(/<button\b[^>]*data-ph-choice="([^"]+)"[^>]
 const document=new Element();
 document.querySelector=selector=>selector==='[data-ph-chatbot]'?root:null;
 document.getElementById=id=>elements[id]||null;
+document.createTextNode=textContent=>({tagName:'#text',textContent});
 document.createElement=tag=>new Element(tag);
 const calls=[];
 const window={innerWidth:1200,innerHeight:900,setTimeout:(fn,ms)=>{if(ms===200)fn();return 1;},clearTimeout:()=>{}};
@@ -59,7 +61,10 @@ const fetch=async(url, options)=>{
 vm.runInNewContext(fs.readFileSync(path.join(rootPath,'static/js/chabot.js'),'utf8'),
   {document,window,fetch,AbortController,localStorage:{getItem:()=>null,setItem:()=>{}},console});
 const choices=()=>get('quick').children.map(e=>({value:e.dataset.phChoice,label:e.textContent}));
-const menu=[{value:'find',label:'How to look for a service'},{value:'apply',label:'How to apply'},{value:'journey',label:'How to start my journey'}];
+const menu=input.responses.menu.options;
+assert.deepEqual(menu.map(item=>item.value), first==='owner_finish'
+  ? ['owner_post','owner_manage','owner_choose','owner_finish']
+  : ['find_jobs','apply_steps','after_apply','upcoming']);
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 async function choose(value){
   const chip=get('quick').children.find(e=>e.dataset.phChoice===value);assert.ok(chip);
@@ -67,8 +72,14 @@ async function choose(value){
   assert.deepEqual(choices(),input.responses[value].options);
   assert.equal(get('topic').textContent,input.responses[value].title);
   const bubble=get('messages').children.at(-1).children[0];
-  const escaped=input.responses[value].reply.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/\n/g,'<br>');
-  assert.equal(bubble.innerHTML,escaped);
+  assert.equal(bubble.innerHTML,undefined);
+  const rendered=bubble.children.map(child=>{
+    assert.ok(['strong','br','#text'].includes(child.tagName));
+    if(child.tagName==='br') return '\n';
+    return child.tagName==='strong'?'**'+child.textContent+'**':child.textContent;
+  }).join('');
+  assert.equal(rendered,input.responses[value].reply);
+
 }
 (async()=>{
   if(input.scenario==='open'){
@@ -91,14 +102,14 @@ async function choose(value){
       assert.equal(get('panel').classList.contains('ph-chatbot-panel--closed'),true);assert.equal(focused,get('toggle'));
     }
   } else {
-    get('toggle').emit('click');await choose('journey');await choose('owner_start');
+    get('toggle').emit('click');await choose(first);await choose(second);
     if(input.scenario==='navigation'){
-      assert.deepEqual(calls.map(c=>c.choice),['journey','owner_start']);
+      assert.deepEqual(calls.map(c=>c.choice),[first,second]);
     } else {
-      get('back').emit('click');await tick();assert.deepEqual(choices(),input.responses.journey.options);
+      get('back').emit('click');await tick();assert.deepEqual(choices(),input.responses[first].options);
       get('home').emit('click');await tick();assert.deepEqual(choices(),menu);
       assert.equal(get('topic').textContent,'Main menu');assert.equal(get('back').disabled,true);assert.equal(get('home').disabled,true);
-      assert.deepEqual(calls.map(c=>c.choice),['journey','owner_start','journey','menu']);
+      assert.deepEqual(calls.map(c=>c.choice),[first,second,first,'menu']);
       // Main menu restores navigation, but does not erase the conversation log.
       assert.ok(get('messages').children.length>2);
     }

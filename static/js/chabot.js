@@ -24,14 +24,6 @@
   var homeBtn = document.getElementById("ph-chatbot-home");
   var topicEl = document.getElementById("ph-chatbot-topic");
 
-  function esc(s) {
-    return String(s)
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
-  }
-
   function scrollToBottom() {
     if (!messagesEl) return;
     messagesEl.scrollTop = messagesEl.scrollHeight;
@@ -46,7 +38,20 @@
       (extraClass ? " " + extraClass : "");
     var bubble = document.createElement("div");
     bubble.className = "ph-chatbot-bubble";
-    bubble.innerHTML = esc(text).replace(/\n/g, "<br>");
+    // Only line breaks and paired **bold** markers have special meaning.
+    text.split("\n").forEach(function (line, index) {
+      if (index) bubble.appendChild(document.createElement("br"));
+      line.split(/\*\*([^*]+)\*\*/g).forEach(function (part, i) {
+        if (!part) return;
+        if (i % 2) {
+          var strong = document.createElement("strong");
+          strong.textContent = part;
+          bubble.appendChild(strong);
+        } else {
+          bubble.appendChild(document.createTextNode(part));
+        }
+      });
+    });
     wrap.appendChild(bubble);
     messagesEl.appendChild(wrap);
     scrollToBottom();
@@ -156,7 +161,7 @@
         signal: controller.signal,
       });
       if (res.redirected || res.status === 401) {
-        throw new Error("Please sign in again, then choose an option.");
+        throw new Error("Your session has expired.");
       }
       var data = await res.json();
       if (!res.ok || typeof data.reply !== "string" || typeof data.node !== "string" || !Array.isArray(data.options)) {
@@ -179,7 +184,13 @@
     } finally {
       window.clearTimeout(timeout);
       setLoading(false);
+      // Keep step one visible when the reply is taller than the message pane.
       scrollToBottom();
+      var latest = messagesEl.lastElementChild;
+      if (latest && latest.offsetHeight > messagesEl.clientHeight) {
+        messagesEl.scrollTop += latest.getBoundingClientRect().top -
+          messagesEl.getBoundingClientRect().top;
+      }
       var firstOption = quickWrap.querySelector("button");
       if (firstOption && !panel.hasAttribute("inert")) firstOption.focus();
     }
