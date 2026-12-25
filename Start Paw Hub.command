@@ -33,7 +33,7 @@ trap 'exit 0' INT TERM HUP
 for ((i=0; i<60; i++)); do
     kill -0 "$server" 2>/dev/null || exit 1
     if curl -fsS --max-time 2 --noproxy '*' http://127.0.0.1:5058/ -o /dev/null 2>/dev/null; then
-        echo "Share the https://...trycloudflare.com URL below. Press Control+C to stop both."
+        echo "Copy the full address inside the Cloudflare box below. Press Control+C to stop both."
         "$cloudflared" tunnel --url http://127.0.0.1:5058 --protocol http2 &
         tunnel=$!
         while kill -0 "$server" 2>/dev/null && kill -0 "$tunnel" 2>/dev/null; do sleep 1; done
