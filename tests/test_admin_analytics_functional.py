@@ -9,7 +9,7 @@ QUERIES = [
     'SELECT COUNT(*) AS c FROM services',
     'SELECT COUNT(*) AS c FROM applications',
     'SELECT COUNT(*) AS c FROM reviews',
-    "SELECT strftime('%Y-%m', created_at, '+8 hours') AS ym, COUNT(*) AS c FROM users WHERE role IN ('owner', 'sitter') AND created_at IS NOT NULL GROUP BY ym",
+    "SELECT strftime('%Y-%m', created_at, '+8 hours') AS ym, COUNT(*) AS c FROM users WHERE email_verified = 1 AND role IN ('owner', 'sitter') AND created_at IS NOT NULL GROUP BY ym",
     "SELECT u.username AS un, u.user_id, AVG(r.rating) AS avg_r, COUNT(*) AS n FROM reviews r INNER JOIN users u ON u.user_id = r.sitter_id WHERE u.role = 'sitter' GROUP BY r.sitter_id ORDER BY avg_r DESC, n DESC, u.username COLLATE NOCASE, u.user_id",
     "SELECT service_type AS st, COUNT(*) AS c FROM services WHERE lower(status) = 'completed' GROUP BY service_type ORDER BY c DESC",
 ]

@@ -11,8 +11,8 @@ def sql(s):
 
 LIST_SQL = [
     "SELECT sitter_id AS uid, AVG(rating) AS avg_r, GROUP_CONCAT(TRIM(COALESCE(review_comment, '')), char(10)) AS txt FROM reviews GROUP BY sitter_id",
-    "SELECT user_id, username, email, phone_number, gender, role, is_suspended FROM users WHERE lower(role) = 'owner' ORDER BY lower(username)",
-    "SELECT user_id, username, email, phone_number, gender, role, is_suspended FROM users WHERE lower(role) = 'sitter' ORDER BY lower(username)",
+    "SELECT user_id, username, email, phone_number, gender, role, is_suspended FROM users WHERE email_verified = 1 AND lower(role) = 'owner' ORDER BY lower(username)",
+    "SELECT user_id, username, email, phone_number, gender, role, is_suspended FROM users WHERE email_verified = 1 AND lower(role) = 'sitter' ORDER BY lower(username)",
 ]
 LOOKUP = 'SELECT role, is_suspended FROM users WHERE user_id = ?'
 

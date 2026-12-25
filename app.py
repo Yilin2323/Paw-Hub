@@ -1046,18 +1046,18 @@ def fetch_admin_dashboard_payload():
         # "Users" for admin stats = owners + sitters only (excludes admin accounts)
         total_users = int(
             conn.execute(
-                "SELECT COUNT(*) AS c FROM users WHERE lower(role) IN ('owner', 'sitter')"
+                "SELECT COUNT(*) AS c FROM users WHERE email_verified = 1 AND lower(role) IN ('owner', 'sitter')"
             ).fetchone()["c"]
         )
 
         total_owners = int(
             conn.execute(
-                "SELECT COUNT(*) AS c FROM users WHERE lower(role) = 'owner'"
+                "SELECT COUNT(*) AS c FROM users WHERE email_verified = 1 AND lower(role) = 'owner'"
             ).fetchone()["c"]
         )
         total_sitters = int(
             conn.execute(
-                "SELECT COUNT(*) AS c FROM users WHERE lower(role) = 'sitter'"
+                "SELECT COUNT(*) AS c FROM users WHERE email_verified = 1 AND lower(role) = 'sitter'"
             ).fetchone()["c"]
         )
 
@@ -1071,7 +1071,7 @@ def fetch_admin_dashboard_payload():
             """
             SELECT username, role, created_at, user_id
             FROM users
-            WHERE created_at IS NOT NULL
+            WHERE email_verified = 1 AND created_at IS NOT NULL
             ORDER BY datetime(created_at) DESC, user_id DESC
             LIMIT 3
             """
@@ -1200,7 +1200,7 @@ def fetch_admin_users_lists():
             """
             SELECT user_id, username, email, phone_number, gender, role, is_suspended
             FROM users
-            WHERE lower(role) = 'owner'
+            WHERE email_verified = 1 AND lower(role) = 'owner'
             ORDER BY lower(username)
             """
         ):
@@ -1219,7 +1219,7 @@ def fetch_admin_users_lists():
             """
             SELECT user_id, username, email, phone_number, gender, role, is_suspended
             FROM users
-            WHERE lower(role) = 'sitter'
+            WHERE email_verified = 1 AND lower(role) = 'sitter'
             ORDER BY lower(username)
             """
         ):
@@ -2421,7 +2421,7 @@ def fetch_admin_analytics_payload():
             """
             SELECT strftime('%Y-%m', created_at, '+8 hours') AS ym, COUNT(*) AS c
             FROM users
-            WHERE role IN ('owner', 'sitter') AND created_at IS NOT NULL
+            WHERE email_verified = 1 AND role IN ('owner', 'sitter') AND created_at IS NOT NULL
             GROUP BY ym
             """
         ):
