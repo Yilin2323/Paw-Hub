@@ -74,7 +74,7 @@
     try {
       localStorage.setItem(
         SIZE_KEY,
-        JSON.stringify({ w: panel.offsetWidth, h: panel.offsetHeight })
+        JSON.stringify({ w: panel.offsetWidth, h: panel.offsetHeight }),
       );
     } catch (e) {}
   }
@@ -121,13 +121,15 @@
     appendBubble("user", message);
     appendBubble("bot", "Thinking…", "ph-chatbot-msg--typing");
     var controller = new AbortController();
-    var timer = setTimeout(function () { controller.abort(); }, 30000);
+    var timer = setTimeout(function () {
+      controller.abort();
+    }, 30000);
     try {
       var response = await fetch(postUrl, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ message: message, history: history }),
-        signal: controller.signal
+        signal: controller.signal,
       });
       var data = await response.json();
       if (!data.reply) throw new Error("Missing reply");

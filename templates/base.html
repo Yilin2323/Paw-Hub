@@ -88,8 +88,8 @@
   </div>
 
   {% if logged_in %}
-  {% include "chabot.html" %}
-  <script src="{{ url_for('static', filename='js/chabot.js') }}"></script>
+  {% include "chatbot.html" %}
+  <script src="{{ url_for('static', filename='js/chatbot.js') }}"></script>
   {% endif %}
 
   {# Pass ALL flash messages to JS as JSON so the toast system can render them. #}

@@ -50,6 +50,7 @@ class ChatbotTests(unittest.TestCase):
         self.assertIn("everyday pet care", messages[0]["content"])
         self.assertIn("numbered list for every Paw Hub reply", messages[0]["content"])
         self.assertEqual([m["role"] for m in messages], ["system", "user", "assistant", "user"])
+        self.assertEqual([m["content"] for m in messages[1:3]], ["Find jobs?", "Browse Services."])
         self.assertEqual(messages[-1]["content"], "How do I apply?")
 
     def test_validation(self):
@@ -69,6 +70,6 @@ class ChatbotTests(unittest.TestCase):
         with self.module.app.test_request_context("/"), patch.object(
             self.module, "count_unread_notifications", return_value=0
         ):
-            template = render_template("chabot.html")
+            template = render_template("chatbot.html")
         subprocess.run(["node", str(Path(__file__).with_name("chatbot_ui_harness.js"))],
                        input=json.dumps({"template": template}), text=True, check=True, timeout=15)
