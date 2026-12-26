@@ -1,11 +1,14 @@
-"""Paw Hub's stateless LangGraph assistant."""
+"""Paw Hub's SQLite-backed LangGraph assistant."""
 import os
 from functools import cache
 from pathlib import Path
+from threading import Lock
 
 from dotenv import load_dotenv
 from langchain.chat_models import init_chat_model
-from langchain.messages import AIMessage, HumanMessage, SystemMessage
+from langchain.messages import HumanMessage, SystemMessage
+from langgraph.checkpoint.sqlite import SqliteSaver
+from langgraph.types import Overwrite
 from langgraph.graph import END, START, MessagesState, StateGraph
 
 load_dotenv()
@@ -28,24 +31,38 @@ def get_model():
     )
 
 
-def answer(state: MessagesState):
-    return {"messages": [get_model().invoke(state["messages"])]}
+CHECKPOINT_DB = Path(__file__).resolve().parents[1] / "chatbot.sqlite"
+# Serialize overlapping requests from the same account in the Flask process.
+_thread_locks = [Lock() for _ in range(64)]
 
 
-builder = StateGraph(MessagesState)
+class ChatState(MessagesState):
+    question: str
+    role: str
+
+
+def answer(state: ChatState):
+    prompt = SystemMessage(content=f"{GUIDE}\nSigned-in role: {state['role']}")
+    question = HumanMessage(content=state["question"])
+    history = state.get("messages", [])[-6:]
+    reply = get_model().invoke([prompt, *history, question])
+    if not reply.text.strip():
+        raise RuntimeError("Empty assistant response")
+    # Only successful exchanges enter the rolling three-pair context.
+    return {"messages": Overwrite([*history, question, reply][-6:])}
+
+
+builder = StateGraph(ChatState)
 builder.add_node("answer", answer)
 builder.add_edge(START, "answer")
 builder.add_edge("answer", END)
-graph = builder.compile()
 
 
-def reply_to(message, role, history):
-    messages = [SystemMessage(content=f"{GUIDE}\nSigned-in role: {role}")]
-    for question, reply in history:
-        messages.extend([HumanMessage(content=question), AIMessage(content=reply)])
-    messages.append(HumanMessage(content=message))
-    result = graph.invoke({"messages": messages})
-    text = result["messages"][-1].text.strip()
-    if not text:
-        raise RuntimeError("Empty assistant response")
-    return text
+def reply_to(message, role, user_id):
+    thread_id = f"{role}:{user_id}"
+    config = {"configurable": {"thread_id": thread_id}}
+    with _thread_locks[hash(thread_id) % len(_thread_locks)]:
+        with SqliteSaver.from_conn_string(str(CHECKPOINT_DB)) as saver:
+            graph = builder.compile(checkpointer=saver)
+            result = graph.invoke({"question": message, "role": role}, config)
+    return result["messages"][-1].text.strip()

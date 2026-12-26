@@ -79,10 +79,17 @@ OPENAI_API_KEY=your-key-here
 OPENAI_API_URL=https://api.openai.com/v1
 ```
 
-Signed-in users type questions into the chat panel. Flask sends the question,
-the signed-in role and up to three previous exchanges to the configured model
-through a single LangGraph node. Reloading the page clears the conversation.
-The assistant has no database access. Edit [the assistant guide](chatbot/SKILL.md)
+The browser sends only the current question. Flask derives the LangGraph thread
+from the signed-in role and account ID. LangGraph's SqliteSaver reopens the
+thread in `chatbot.sqlite` for each request. Refreshing clears the visible
+transcript, but the assistant remembers the account's context across refreshes,
+sign-ins and server restarts. The model receives the system guide and role,
+up to three completed exchanges, and the new question. Failed turns are excluded.
+
+SQLite retains older checkpoints, including user messages, beyond the three
+exchanges sent to the model. Keep this file and its sidecars private. There is
+no automatic expiry. The model has no direct access to the Paw Hub database.
+Edit [the assistant guide](chatbot/SKILL.md)
 to adjust scope and platform knowledge, then restart. API usage may incur charges.
 
 Run offline tests with `python -m unittest discover -s tests -v` and Node installed.

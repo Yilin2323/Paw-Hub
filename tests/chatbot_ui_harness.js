@@ -127,7 +127,7 @@ async function ask(value, reply) {
   const question = "How often should I brush my cat’s fur?";
   const careReply = "What type of coat does your cat have?";
   await ask(question, careReply);
-  assert.deepEqual(calls, [{ message: question, history: [] }]);
+  assert.deepEqual(calls, [{ message: question }]);
   const sitterQuestion = "How do I find a sitter?";
   const sitterReply = "1. Open Services.\n2. Click Create service.";
   await ask(sitterQuestion, sitterReply);
@@ -135,7 +135,7 @@ async function ask(value, reply) {
   assert.equal(steps[0].textContent, "1. Open Services.");
   assert.equal(steps[1].tagName, "br");
   assert.equal(steps[2].textContent, "2. Click Create service.");
-  assert.deepEqual(calls[1].history, [[question, careReply]]);
+  assert.deepEqual(calls[1], { message: sitterQuestion });
 
   const markup = "<script>bad</script>";
   await ask("Show a sample", markup);
@@ -145,11 +145,7 @@ async function ask(value, reply) {
 
   await ask("Where do I check applications?", "1. Open Applications.");
   await ask("Retry me", new Error("offline"));
-  assert.deepEqual(calls[4].history, [
-    [sitterQuestion, sitterReply],
-    ["Show a sample", markup],
-    ["Where do I check applications?", "1. Open Applications."],
-  ]);
+  assert.deepEqual(calls[4], { message: "Retry me" });
   assert.equal(get("input").value, "Retry me");
   assert.equal(get("form").querySelector("button").disabled, false);
   get("close").emit("click");

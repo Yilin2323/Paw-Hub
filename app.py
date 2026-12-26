@@ -3950,16 +3950,11 @@ def chatbot_message():
     if not isinstance(message, str) or not message.strip() or len(message) > 1000:
         return jsonify(reply="Enter a question of up to 1,000 characters."), 400
 
-    history = payload.get("history", [])
-    if not isinstance(history, list) or len(history) > 3 or any(
-        not isinstance(pair, list) or len(pair) != 2
-        or not all(isinstance(item, str) and 0 < len(item) <= 2000 for item in pair)
-        for pair in history
-    ):
-        return jsonify(reply="Invalid conversation history."), 400
+    if "history" in payload or "thread_id" in payload:
+        return jsonify(reply="Invalid request."), 400
 
     try:
-        reply = reply_to(message.strip(), session["role"], history)
+        reply = reply_to(message.strip(), session["role"], session["user_id"])
     except Exception as exc:
         app.logger.warning("Assistant unavailable (%s)", type(exc).__name__)
         return jsonify(reply="The assistant is unavailable. Please try again later."), 503

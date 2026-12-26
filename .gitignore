@@ -7,3 +7,4 @@ static/uploads/avatars/*
 .DS_Store
 .local-backups/
 .venv/
+chatbot.sqlite*

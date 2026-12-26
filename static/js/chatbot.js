@@ -12,7 +12,6 @@
   var form = document.getElementById("ph-chatbot-form");
   var input = document.getElementById("ph-chatbot-input");
   var send = form.querySelector("button");
-  var history = [];
   var resizeGrip = document.getElementById("ph-chatbot-resize-grip");
   var SIZE_KEY = "pawhub_chatbot_panel_size_v2";
   var MIN_W = 304;
@@ -128,17 +127,12 @@
       var response = await fetch(postUrl, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: message, history: history }),
+        body: JSON.stringify({ message: message }),
         signal: controller.signal,
       });
       var data = await response.json();
       if (!data.reply) throw new Error("Missing reply");
-      if (response.ok) {
-        history.push([message, data.reply]);
-        history = history.slice(-3);
-      } else {
-        input.value = message;
-      }
+      if (!response.ok) input.value = message;
       appendBubble("bot", data.reply);
     } catch (error) {
       input.value = message;
