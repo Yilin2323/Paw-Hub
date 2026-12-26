@@ -5152,12 +5152,15 @@ body {
     }
 
     .ph-chatbot-bubble {
-      max-width: 92%;
+      max-width: 90%;
       padding: 0.55rem 0.75rem;
       border-radius: var(--radius-md);
-      font-size: 0.8125rem;
-      line-height: 1.45;
+      font-size: 13px;
+      line-height: 1.20;
       word-break: break-word;
+    }
+    .ph-chatbot-bubble p {
+      margin: 0;
     }
 
     .ph-chatbot-msg--user .ph-chatbot-bubble {
