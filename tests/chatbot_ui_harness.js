@@ -6,7 +6,7 @@ const path = require('node:path');
 const input = JSON.parse(fs.readFileSync(0, 'utf8'));
 const rootPath = path.resolve(__dirname, '..');
 const template = input.template;
-const [first, second] = input.path;
+
 let focused = null;
 class Element {
   constructor(tag='div') { this.tagName=tag; this.attrs={}; this.children=[]; this.listeners={}; this.dataset={}; this.style={}; this.className=''; this.disabled=false; }
@@ -32,7 +32,7 @@ class Element {
   emit(event, details={}){if(this.disabled)return;for(const fn of this.listeners[event]||[])fn({target:this,...details});}
 }
 const elements={};
-// Read initial IDs, attributes and choices from the actual template.
+// Read initial IDs, attributes from the actual template.
 for(const match of template.matchAll(/<([a-z0-9]+)\b([^>]*\bid="([^"]+)"[^>]*)>/g)){
   const e=new Element(match[1]);
   for(const a of match[2].matchAll(/([\w-]+)="([^"]*)"/g))e.setAttribute(a[1],a[2]);
@@ -42,9 +42,7 @@ for(const match of template.matchAll(/<([a-z0-9]+)\b([^>]*\bid="([^"]+)"[^>]*)>/
 }
 const get=id=>elements['ph-chatbot-'+id];
 const root=elements['ph-chatbot']; root.setAttribute('data-ph-chat-url','/chatbot/message');
-for(const match of template.matchAll(/<button\b[^>]*data-ph-choice="([^"]+)"[^>]*>([^<]+)<\/button>/g)){
-  const b=new Element('button');b.dataset.phChoice=match[1];b.textContent=match[2];get('quick').appendChild(b);
-}
+get('form').appendChild(new Element('button'));
 const document=new Element();
 document.querySelector=selector=>selector==='[data-ph-chatbot]'?root:null;
 document.getElementById=id=>elements[id]||null;
@@ -53,67 +51,35 @@ document.createElement=tag=>new Element(tag);
 const calls=[];
 const window={innerWidth:1200,innerHeight:900,setTimeout:(fn,ms)=>{if(ms===200)fn();return 1;},clearTimeout:()=>{}};
 const fetch=async(url, options)=>{
-  const choice=JSON.parse(options.body).option;
-  calls.push({url,method:options.method,credentials:options.credentials,headers:options.headers,choice});
-  assert.ok(input.responses[choice], 'Unexpected option '+choice);
-  return {ok:true,status:200,redirected:false,json:async()=>input.responses[choice]};
+  calls.push(JSON.parse(options.body));
+  if (calls.length === 3) throw Error('offline');
+  if (calls.length === 2) return {ok:true,json:async()=>({reply:'1. Open Services.\n2. Click Create service.'})};
+  return {ok:true,json:async()=>({reply:'<script>bad</script>'})};
 };
 vm.runInNewContext(fs.readFileSync(path.join(rootPath,'static/js/chabot.js'),'utf8'),
-  {document,window,fetch,AbortController,localStorage:{getItem:()=>null,setItem:()=>{}},console});
-const choices=()=>get('quick').children.map(e=>({value:e.dataset.phChoice,label:e.textContent}));
-const menu=input.responses.menu.options;
-assert.deepEqual(menu.map(item=>item.value), first==='owner_finish'
-  ? ['owner_post','owner_manage','owner_choose','owner_finish']
-  : ['find_jobs','apply_steps','after_apply','upcoming']);
-const tick=()=>new Promise(resolve=>setImmediate(resolve));
-async function choose(value){
-  const chip=get('quick').children.find(e=>e.dataset.phChoice===value);assert.ok(chip);
-  get('quick').emit('click',{target:chip});await tick();
-  assert.deepEqual(choices(),input.responses[value].options);
-  assert.equal(get('topic').textContent,input.responses[value].title);
-  const bubble=get('messages').children.at(-1).children[0];
-  assert.equal(bubble.innerHTML,undefined);
-  const rendered=bubble.children.map(child=>{
-    assert.ok(['strong','br','#text'].includes(child.tagName));
-    if(child.tagName==='br') return '\n';
-    return child.tagName==='strong'?'**'+child.textContent+'**':child.textContent;
-  }).join('');
-  assert.equal(rendered,input.responses[value].reply);
-
+  {document,window,fetch,AbortController,setTimeout,clearTimeout,localStorage:{getItem:()=>null,setItem:()=>{}}});
+async function ask(value) {
+  get('input').value=value;
+  await get('form').listeners.submit[0]({preventDefault(){}});
 }
 (async()=>{
-  if(input.scenario==='open'){
-    assert.equal(get('panel').getAttribute('aria-hidden'),'true');
-    get('toggle').emit('click');
-    assert.equal(get('panel').classList.contains('ph-chatbot-panel--closed'),false);
-    assert.equal(get('panel').getAttribute('aria-hidden'),'false');
-    assert.equal(get('toggle').getAttribute('aria-expanded'),'true');
-    assert.equal(get('panel').hasAttribute('inert'),false);
-    assert.equal(focused,get('quick').children[0]);assert.equal(calls.length,0);
-  } else if(input.scenario==='options'){
-    assert.deepEqual(choices(),menu);assert.equal(get('back').disabled,true);assert.equal(get('home').disabled,true);
-    assert.equal(calls.length,0);
-  } else if(input.scenario==='close'){
-    for(const via of ['button','escape']){
-      get('toggle').emit('click');
-      if(via==='button')get('close').emit('click');else document.emit('keydown',{key:'Escape'});
-      assert.equal(get('panel').getAttribute('aria-hidden'),'true');assert.equal(get('panel').hasAttribute('inert'),true);
-      assert.equal(get('toggle').getAttribute('aria-expanded'),'false');
-      assert.equal(get('panel').classList.contains('ph-chatbot-panel--closed'),true);assert.equal(focused,get('toggle'));
-    }
-  } else {
-    get('toggle').emit('click');await choose(first);await choose(second);
-    if(input.scenario==='navigation'){
-      assert.deepEqual(calls.map(c=>c.choice),[first,second]);
-    } else {
-      get('back').emit('click');await tick();assert.deepEqual(choices(),input.responses[first].options);
-      get('home').emit('click');await tick();assert.deepEqual(choices(),menu);
-      assert.equal(get('topic').textContent,'Main menu');assert.equal(get('back').disabled,true);assert.equal(get('home').disabled,true);
-      assert.deepEqual(calls.map(c=>c.choice),[first,second,first,'menu']);
-      // Main menu restores navigation, but does not erase the conversation log.
-      assert.ok(get('messages').children.length>2);
-    }
-    for(const c of calls){assert.equal(c.url,'/chatbot/message');assert.equal(c.method,'POST');assert.equal(c.credentials,'same-origin');assert.equal(c.headers['Content-Type'],'application/json');}
-  }
-  console.log(JSON.stringify({scenario:input.scenario,result:'PASS',requests:calls.map(c=>c.choice)}));
-})().catch(err=>{console.error(err);process.exitCode=1;});
+  get('toggle').emit('click');
+  assert.equal(focused,get('input'));
+  await ask('   ');
+  await ask('My cat?');
+  assert.deepEqual(calls,[{message:'My cat?',history:[]}]);
+  const text=get('messages').children[1].children[0].children[0];
+  assert.equal(text.tagName,'#text');
+  assert.equal(text.textContent,'<script>bad</script>');
+  await ask('How do I find a sitter?');
+  const steps=get('messages').children[3].children[0].children;
+  assert.equal(steps[0].textContent,'1. Open Services.');
+  assert.equal(steps[1].tagName,'br');
+  assert.equal(steps[2].textContent,'2. Click Create service.');
+  assert.deepEqual(calls[1].history,[['My cat?',text.textContent]]);
+  await ask('Retry me');
+  assert.equal(get('input').value,'Retry me');
+  assert.equal(get('form').querySelector('button').disabled,false);
+  get('close').emit('click');
+  assert.equal(focused,get('toggle'));
+})().catch(error=>{console.error(error);process.exitCode=1;});

@@ -4,7 +4,7 @@
 
 **Paw Hub** is a web-based platform that connects **pet owners** with **pet sitters**. It allows pet owners to create pet care service requests and enables pet sitters to apply for available services through a structured and user-friendly system.
 
-In addition, the platform includes a **rule-based chatbot** that guides users through preset help choices using if–then rules. It uses no AI models or external model APIs.
+The **Paw Hub Assistant** answers questions about the platform and everyday pet care.
 
 ---
 
@@ -13,7 +13,7 @@ In addition, the platform includes a **rule-based chatbot** that guides users th
 - Provide a centralized platform for pet care service management
 - Simplify the process of matching pet owners with pet sitters
 - Help users manage service requests and applications efficiently
-- Enhance user experience with rule-based support
+- Enhance user experience with AI assistance
 
 ---
 
@@ -47,7 +47,7 @@ In addition, the platform includes a **rule-based chatbot** that guides users th
 - ⭐ Review and rating system
 - 📊 Dashboard for both roles
 - 👤 User profile management
-- Rule-based chatbot with three preset help options
+- LangGraph assistant with free-text questions
 
 ---
 
@@ -67,30 +67,25 @@ and another beginning at 16:00 are allowed; travel time is not included. Checks
 use the full date and duration, including overnight and multi-day services.
 Booking details remain available in Services and Applications.
 
-## Rule-based chatbot
+## Paw Hub Assistant
 
-The active chatbot requires no model, API key, LangChain, LangGraph, or OpenAI SDK.
-It does not send chat messages or account data to an external service.
+Install with Python 3.10+ and `python -m pip install -r requirements.txt`.
+The Mac launcher prefers the project's `.venv` if present.
+Set these variables once each in the server's untracked `.env` and restart Flask.
 
-How it works:
+```dotenv
+OPENAI_API_MODEL=gpt-4o-mini
+OPENAI_API_KEY=your-key-here
+OPENAI_API_URL=https://api.openai.com/v1
+```
 
-1. Start with “How to look for a service”, “How to apply”, or “How to start my journey”.
-2. Choose follow-up buttons for owner/sitter journeys, application requirements,
-   troubleshooting, and next steps.
-3. `static/js/chabot.js` sends a fixed button ID to `/chatbot/message`.
-4. Flask checks the login session without querying the database.
-5. `chatbot/rules.py` uses explicit `if / elif / else` branches to return written
-   guidance and the next button choices. Unknown IDs return the main menu.
+Signed-in users type questions into the chat panel. Flask sends the question,
+the signed-in role and up to three previous exchanges to the configured model
+through a single LangGraph node. Reloading the page clears the conversation.
+The assistant has no database access. Edit [the assistant guide](chatbot/SKILL.md)
+to adjust scope and platform knowledge, then restart. API usage may incur charges.
 
-Back follows the user's actual path; Main menu starts over. Navigation is kept
-in browser memory while the page is open. Failed requests retain the current
-choices so users can retry. There is no free-text input, database lookup, or AI.
-All guidance and choices are defined directly in `chatbot/rules.py`.
-
-Install `requirements.txt`, then start the app as usual. No model configuration
-is needed. Tests run with `python -m unittest discover -s tests -v` using temporary
-databases. The historical implementation and restoration steps are preserved in
-[backups/README.md](backups/README.md). Nothing in that archive is loaded at runtime.
+Run offline tests with `python -m unittest discover -s tests -v` and Node installed.
 
 ---
 
@@ -121,6 +116,6 @@ databases. The historical implementation and restoration steps are preserved in
 5. Pet Owner reviews applications and selects a sitter
 6. The service is completed
 7. Pet Owner submits a review and rating
-8. Use the rule-based chatbot for help
+8. Use the Paw Hub Assistant for help
 
 ---

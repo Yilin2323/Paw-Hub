@@ -36,24 +36,18 @@
       <div class="ph-chatbot-messages" id="ph-chatbot-messages" role="log" aria-live="polite" aria-relevant="additions">
         <div class="ph-chatbot-msg ph-chatbot-msg--bot" data-ph-welcome>
           <div class="ph-chatbot-bubble">
-            {% for line in chat_menu.reply.splitlines() %}{{ line }}{% if not loop.last %}<br>{% endif %}{% endfor %}
+            Ask me about Paw Hub or daily pet care. Your messages go to OpenAI, so leave out private details.
           </div>
         </div>
       </div>
     </div>
 
-    <footer class="ph-chatbot-guide">
-      <div class="ph-chatbot-guide-label" id="ph-chatbot-topic">Main menu</div>
-      <div class="ph-chatbot-quick" id="ph-chatbot-quick" role="group" aria-label="Choose your next step">
-        {% for option in chat_menu.options %}
-        <button type="button" class="ph-chatbot-chip" data-ph-choice="{{ option.value }}">{{ option.label }}</button>
-        {% endfor %}
-      </div>
-      <nav class="ph-chatbot-nav" aria-label="Help navigation">
-        <button type="button" id="ph-chatbot-back" disabled>← Back</button>
-        <span>Choose an option to continue</span>
-        <button type="button" id="ph-chatbot-home" disabled>Main menu</button>
-      </nav>
+    <footer class="ph-chatbot-footer">
+      <form class="ph-chatbot-input-row" id="ph-chatbot-form">
+        <input class="ph-chatbot-input" id="ph-chatbot-input" aria-label="Ask Paw Hub Assistant"
+               placeholder="Ask a question…" maxlength="1000" autocomplete="off" required>
+        <button class="ph-chatbot-send" type="submit" aria-label="Send message">➤</button>
+      </form>
     </footer>
 
     <div

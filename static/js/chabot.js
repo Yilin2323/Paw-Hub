@@ -1,6 +1,3 @@
-/**
- * Paw Hub Assistant — posts to Flask /chatbot/message (local rule-based replies).
- */
 (function () {
   var root = document.querySelector("[data-ph-chatbot]");
   if (!root) return;
@@ -12,17 +9,14 @@
   var panel = document.getElementById("ph-chatbot-panel");
   var closeBtn = document.getElementById("ph-chatbot-close");
   var messagesEl = document.getElementById("ph-chatbot-messages");
-  var quickWrap = document.getElementById("ph-chatbot-quick");
+  var form = document.getElementById("ph-chatbot-form");
+  var input = document.getElementById("ph-chatbot-input");
+  var send = form.querySelector("button");
+  var history = [];
   var resizeGrip = document.getElementById("ph-chatbot-resize-grip");
   var SIZE_KEY = "pawhub_chatbot_panel_size_v2";
   var MIN_W = 304;
   var MIN_H = 384;
-
-  var busy = false;
-  var trail = ["menu"];
-  var backBtn = document.getElementById("ph-chatbot-back");
-  var homeBtn = document.getElementById("ph-chatbot-home");
-  var topicEl = document.getElementById("ph-chatbot-topic");
 
   function scrollToBottom() {
     if (!messagesEl) return;
@@ -70,20 +64,9 @@
     if (!open) toggleBtn.focus();
     if (open) {
       window.setTimeout(function () {
-        var firstOption = quickWrap && quickWrap.querySelector("button");
-        if (firstOption && !panel.hasAttribute("inert")) firstOption.focus();
+        if (!panel.hasAttribute("inert")) input.focus();
       }, 200);
     }
-  }
-
-  function setLoading(loading) {
-    busy = loading;
-    if (backBtn) backBtn.disabled = loading || trail.length < 2;
-    if (homeBtn) homeBtn.disabled = loading || trail[trail.length - 1] === "menu";
-    if (quickWrap) quickWrap.setAttribute("aria-busy", String(loading));
-    if (quickWrap) quickWrap.querySelectorAll("button").forEach(function (button) {
-      button.disabled = loading;
-    });
   }
 
   function saveCurrentSize() {
@@ -128,73 +111,44 @@
     if (t) t.remove();
   }
 
-  function showTyping() {
-    removeTyping();
-    appendBubble("bot", "Loading help…", "ph-chatbot-msg--typing");
-  }
-
-  function renderChoices(options) {
-    quickWrap.replaceChildren();
-    options.forEach(function (option) {
-      var button = document.createElement("button");
-      button.type = "button";
-      button.className = "ph-chatbot-chip";
-      button.dataset.phChoice = option.value;
-      button.textContent = option.label;
-      quickWrap.appendChild(button);
-    });
-  }
-
-  async function choose(value, label, navigation) {
-    if (!value || busy) return;
-    appendBubble("user", label);
-    setLoading(true);
-    showTyping();
+  form.addEventListener("submit", async function (event) {
+    event.preventDefault();
+    var message = input.value.trim();
+    if (!message || send.disabled) return;
+    send.disabled = true;
+    input.readOnly = true;
+    input.value = "";
+    appendBubble("user", message);
+    appendBubble("bot", "Thinking…", "ph-chatbot-msg--typing");
     var controller = new AbortController();
-    var timeout = window.setTimeout(function () { controller.abort(); }, 15000);
+    var timer = setTimeout(function () { controller.abort(); }, 30000);
     try {
-      var res = await fetch(postUrl, {
+      var response = await fetch(postUrl, {
         method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify({ option: value }),
-        signal: controller.signal,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: message, history: history }),
+        signal: controller.signal
       });
-      if (res.redirected || res.status === 401) {
-        throw new Error("Your session has expired.");
+      var data = await response.json();
+      if (!data.reply) throw new Error("Missing reply");
+      if (response.ok) {
+        history.push([message, data.reply]);
+        history = history.slice(-3);
+      } else {
+        input.value = message;
       }
-      var data = await res.json();
-      if (!res.ok || typeof data.reply !== "string" || typeof data.node !== "string" || !Array.isArray(data.options)) {
-        throw new Error("Help is unavailable right now. Please try the option again.");
-      }
-      if (navigation === "home" || data.node === "menu") trail = ["menu"];
-      else if (navigation === "back") trail.pop();
-      else trail.push(data.node);
-      removeTyping();
       appendBubble("bot", data.reply);
-      topicEl.textContent = data.title;
-      renderChoices(data.options);
-    } catch (err) {
-      removeTyping();
-      appendBubble("bot", err.name === "AbortError"
-        ? "The request timed out. Please choose the option again."
-        : (err instanceof TypeError || err instanceof SyntaxError)
-          ? "Could not load help. Check your connection and try again."
-          : err.message);
+    } catch (error) {
+      input.value = message;
+      appendBubble("bot", "Could not reach the assistant. Please try again.");
     } finally {
-      window.clearTimeout(timeout);
-      setLoading(false);
-      // Keep step one visible when the reply is taller than the message pane.
-      scrollToBottom();
-      var latest = messagesEl.lastElementChild;
-      if (latest && latest.offsetHeight > messagesEl.clientHeight) {
-        messagesEl.scrollTop += latest.getBoundingClientRect().top -
-          messagesEl.getBoundingClientRect().top;
-      }
-      var firstOption = quickWrap.querySelector("button");
-      if (firstOption && !panel.hasAttribute("inert")) firstOption.focus();
+      clearTimeout(timer);
+      removeTyping();
+      send.disabled = false;
+      input.readOnly = false;
+      if (!panel.hasAttribute("inert")) input.focus();
     }
-  }
+  });
 
   if (toggleBtn) {
     toggleBtn.addEventListener("click", function () {
@@ -247,19 +201,6 @@
     if (e.key === "Escape" && panel && !panel.classList.contains("ph-chatbot-panel--closed")) {
       setOpen(false);
     }
-  });
-
-  if (quickWrap) {
-    quickWrap.addEventListener("click", function (event) {
-      var chip = event.target.closest("[data-ph-choice]");
-      if (chip && quickWrap.contains(chip)) choose(chip.dataset.phChoice, chip.textContent);
-    });
-  }
-  if (backBtn) backBtn.addEventListener("click", function () {
-    if (trail.length > 1) choose(trail[trail.length - 2], "Back", "back");
-  });
-  if (homeBtn) homeBtn.addEventListener("click", function () {
-    choose("menu", "Main menu", "home");
   });
 
   applySavedSize();

@@ -26,7 +26,7 @@ from flask_socketio import SocketIO, join_room
 from werkzeug.security import check_password_hash, generate_password_hash
 
 import care_tips_behavior
-from chatbot.rules import reply_to
+from chatbot.assistant import reply_to
 
 _APP_DIR = os.path.dirname(os.path.abspath(__file__))
 AVATAR_MAX_BYTES = 5 * 1024 * 1024
@@ -2087,7 +2087,6 @@ def inject_auth():
         "is_sitter": role == "sitter",
         "is_admin": role == "admin",
         "logged_in": bool(role),
-        "chat_menu": reply_to("menu", role) if role in ("owner", "sitter", "admin") else None,
         "header_avatar_url": header_avatar_url,
         "notification_unread_count": unread,
         "account_role_label": (
@@ -3937,7 +3936,6 @@ def sitter_applications():
 
 @app.route("/chatbot/message", methods=["POST"])
 def chatbot_message():
-    # Static help only: the session gate requires no database lookup.
     if not session.get("user_id") or session.get("role") not in {
         "owner",
         "sitter",
@@ -3947,12 +3945,25 @@ def chatbot_message():
 
     payload = request.get_json(silent=True)
     if not isinstance(payload, dict):
-        return jsonify({"reply": "Invalid request. Please choose a help option."}), 400
-    option = payload.get("option")
-    if not isinstance(option, str) or not option or len(option) > 200:
-        return jsonify({"reply": "Please choose a help option."}), 400
+        return jsonify(reply="Invalid request."), 400
+    message = payload.get("message")
+    if not isinstance(message, str) or not message.strip() or len(message) > 1000:
+        return jsonify(reply="Enter a question of up to 1,000 characters."), 400
 
-    return jsonify({"mode": "rule_based", **reply_to(option, session["role"])})
+    history = payload.get("history", [])
+    if not isinstance(history, list) or len(history) > 3 or any(
+        not isinstance(pair, list) or len(pair) != 2
+        or not all(isinstance(item, str) and 0 < len(item) <= 2000 for item in pair)
+        for pair in history
+    ):
+        return jsonify(reply="Invalid conversation history."), 400
+
+    try:
+        reply = reply_to(message.strip(), session["role"], history)
+    except Exception as exc:
+        app.logger.warning("Assistant unavailable (%s)", type(exc).__name__)
+        return jsonify(reply="The assistant is unavailable. Please try again later."), 503
+    return jsonify(reply=reply)
 
 
 @app.route("/notifications")
