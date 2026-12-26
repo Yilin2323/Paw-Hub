@@ -5173,6 +5173,8 @@ body {
       background: var(--color-gray-100);
       color: var(--color-gray-800);
       border-bottom-left-radius: 0.25rem;
+      line-height: 1.4; 
+
     }
 
     .ph-chatbot-msg--typing .ph-chatbot-bubble {
