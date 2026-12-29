@@ -318,7 +318,6 @@ def run_booking_reminder_job():
             )
             msg_sitter = (
                 f"You're on for {st} ({pt}) tomorrow ({date_disp}) at {time_disp}"
-                f"{loc_phrase}. The owner is expecting you—thanks for showing up for this pet."
             )
             try:
                 create_notification(oid, msg_owner, "warning")
@@ -1963,11 +1962,13 @@ def fetch_sitter_applications_payload(sitter_id):
                     # so the sitter cannot see the address until the owner officially approves them.
                     "pickupAddress": (
                         (r["pickup_address"] or "").strip()
-                        if (r["status"] or "").lower() == "approved" else ""
+                        if (r["status"] or "").lower() == "approved"
+                        else ""
                     ),
                     "destinationAddress": (
                         (r["destination_address"] or "").strip()
-                        if (r["status"] or "").lower() == "approved" else ""
+                        if (r["status"] or "").lower() == "approved"
+                        else ""
                     ),
                     "fullAddress": (
                         (r["full_address"] or "").strip()
@@ -3389,7 +3390,7 @@ def owner_service_review(sid):
         flash("Thanks — your review was saved.", "success")
         create_notification(
             int(sitter_id),
-            f"The pet parent just left you a {rating}-star review. " "success",
+            f"The pet parent just left you a {rating}-star review.",
         )
     except sqlite3.IntegrityError:
         conn.rollback()
@@ -3477,12 +3478,20 @@ def create_service():
         destination_address = ""
         if service_type == "Pet Taxi":
             pickup_address = (request.form.get("pickup_address") or "").strip()
-            destination_address = (request.form.get("destination_address") or "").strip()
+            destination_address = (
+                request.form.get("destination_address") or ""
+            ).strip()
             if not pickup_address or not destination_address:
-                flash("Please enter both pickup and destination addresses for Pet Taxi.", "danger")
+                flash(
+                    "Please enter both pickup and destination addresses for Pet Taxi.",
+                    "danger",
+                )
                 return render_template("create_service.html"), 400
             if len(pickup_address) > 255 or len(destination_address) > 255:
-                flash("Pickup and destination addresses must be 255 characters or fewer.", "danger")
+                flash(
+                    "Pickup and destination addresses must be 255 characters or fewer.",
+                    "danger",
+                )
                 return render_template("create_service.html"), 400
             full_address = ""
 
@@ -3957,7 +3966,10 @@ def chatbot_message():
         reply = reply_to(message.strip(), session["role"], session["user_id"])
     except Exception as exc:
         app.logger.warning("Assistant unavailable (%s)", type(exc).__name__)
-        return jsonify(reply="The assistant is unavailable. Please try again later."), 503
+        return (
+            jsonify(reply="The assistant is unavailable. Please try again later."),
+            503,
+        )
     return jsonify(reply=reply)
 
 
