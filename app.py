@@ -312,10 +312,7 @@ def run_booking_reminder_job():
             time_disp = _format_service_time(r["service_time"])
             loc = (r["location"] or "").strip()
             loc_phrase = f" in {loc}" if loc else ""
-            msg_owner = (
-                f"Just a heads-up: your {st} visit is tomorrow ({date_disp}) at {time_disp}"
-                f"{loc_phrase}. Your sitter has the same details—we hope it goes wonderfully."
-            )
+            msg_owner = f"Just a heads-up: your {st} visit is tomorrow ({date_disp}) at {time_disp}"
             msg_sitter = (
                 f"You're on for {st} ({pt}) tomorrow ({date_disp}) at {time_disp}"
             )
