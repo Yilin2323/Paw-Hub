@@ -73,12 +73,11 @@
       '<span class="dash-legend-dot" style="background:#3b82f6"></span>New users registered</span>';
   }
 
-  function renderTopSitters(ol) {
+  function renderSitterRanking(ol, rows, emptyMessage) {
     if (!ol) return;
-    var rows = data.topSitters || [];
-    if (!rows.length) {
+    if (!rows || !rows.length) {
       ol.innerHTML =
-        '<li class="text-muted small py-2">Not enough reviews to rank sitters yet.</li>';
+        '<li class="text-muted small py-2">' + esc(emptyMessage) + '</li>';
       return;
     }
     ol.innerHTML = rows
@@ -100,27 +99,6 @@
         );
       })
       .join("");
-  }
-
-  function renderLowestSitter(wrap) {
-    if (!wrap) return;
-    var s = data.lowestSitter;
-    if (!s || s.avgRating == null) {
-      wrap.innerHTML =
-        '<p class="text-muted small mb-0">Not enough review data for a lowest performer yet.</p>';
-      return;
-    }
-    var avg = Number(s.avgRating).toFixed(1);
-    wrap.innerHTML =
-      '<div class="aa-analytics-highlight-inner">' +
-      '<div class="fw-semibold text-body">' +
-      esc(s.username) +
-      "</div>" +
-      '<div class="small text-muted mt-1">Avg ' +
-      avg +
-      "/5 · " +
-      (s.reviewCount || 0) +
-      " review(s)</div></div>";
   }
 
   function renderPopularServices(ul) {
@@ -183,7 +161,15 @@
 
   renderRegistrationChart(document.getElementById("aa-registration-chart"), data.monthlyRegistrations || []);
   renderLegend(document.getElementById("aa-registration-legend"));
-  renderTopSitters(document.getElementById("aa-top-sitters"));
-  renderLowestSitter(document.getElementById("aa-lowest-sitter"));
+  renderSitterRanking(
+    document.getElementById("aa-top-sitters"),
+    data.topSitters,
+    "Not enough reviews to rank sitters yet."
+  );
+  renderSitterRanking(
+    document.getElementById("aa-attention-sitters"),
+    data.attentionSitters,
+    "No sitters have an average rating below 3 stars."
+  );
   renderPopularServices(document.getElementById("aa-popular-services"));
 })();
