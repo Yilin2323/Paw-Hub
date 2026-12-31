@@ -53,7 +53,7 @@
 
         {% include "includes/pawhub_flash_auth.html" %}
 
-        <form method="post" action="{{ url_for('login') }}" novalidate>
+        <form method="post" action="{{ url_for('login') }}" novalidate> 
           <input type="hidden" name="next" value="{{ request.args.get('next', '') }}">
           <div class="mb-3">
             <label class="form-label" for="login-email">Email</label>

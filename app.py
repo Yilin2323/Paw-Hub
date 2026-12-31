@@ -1,13 +1,17 @@
 # region 01. Imports and application setup
-import glob
+import glob  # For finding files in the filesystem (e.g., avatars)
 import os
 import re
-import secrets
+import secrets  # For generating random OTP codes
 import smtplib
 import sqlite3
-import threading
+import threading  # For background tasks like reminders
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import (
+    datetime,
+    timedelta,
+    timezone,
+)  # For timezone-aware datetime handling
 from email.message import EmailMessage
 from email.utils import formataddr
 from urllib.parse import urlparse
@@ -18,7 +22,7 @@ from flask import (
     flash,
     jsonify,
     redirect,
-    render_template,
+    render_template,  # 	渲染 HTML Template, 显示 Dashboard
     request,
     session,
     url_for,
@@ -58,6 +62,7 @@ def get_db():
     conn = sqlite3.connect(DATABASE)
     conn.row_factory = sqlite3.Row
     return conn
+
 
 # endregion
 
@@ -176,6 +181,7 @@ def count_unread_notifications(user_id):
         return int(row["c"]) if row else 0
     finally:
         conn.close()
+
 
 # endregion
 
@@ -451,6 +457,7 @@ PUBLIC_ENDPOINTS = frozenset(
 )
 OWNER_ONLY = frozenset(
     {
+        "owner_dashboard",
         "owner_services",
         "owner_applications",
         "create_service",
@@ -583,6 +590,7 @@ def mock_auth_gate():
         if role == "sitter":
             return redirect(url_for("sitter_dashboard"))
         return redirect(url_for("login"))
+
 
 # endregion
 
@@ -724,20 +732,26 @@ def fetch_daily_bookings(user_id, today, role):
     bookings.sort(key=lambda item: (item[0], item[1]["service_id"]))
     return [booking for _, booking in bookings]
 
+
 # endregion
 
 
-# region 07. Home, login and logout
+# region 07. Home, login and logout, password hashing, and signup
 @app.route("/")
 def index():
     role = session.get("role")
     if role == "sitter":
         return redirect(url_for("sitter_dashboard"))
     if role == "owner":
-        return render_template("owner_dashboard.html", **get_owner_dashboard_context())
+        return redirect(url_for("owner_dashboard"))
     if role == "admin":
         return redirect(url_for("admin_dashboard"))
     return render_template("landing.html")
+
+
+@app.route("/owner/dashboard")
+def owner_dashboard():
+    return render_template("owner_dashboard.html", **get_owner_dashboard_context())
 
 
 @app.route("/login", methods=["GET", "POST"])
@@ -811,9 +825,11 @@ def login():
                 return redirect(url_for("sitter_dashboard"))
             if row["role"] == "admin":
                 return redirect(url_for("admin_dashboard"))
-            return redirect(url_for("index"))  # Pet owner → home page
+            if row["role"] == "owner":
+                return redirect(url_for("owner_dashboard"))
+            return redirect(url_for("index"))
 
-    # GET request: just show the empty login form.
+    # 负责生成 HTML Response。
     return render_template("login.html")
 
 
@@ -828,6 +844,7 @@ def logout():
     """
     session.clear()
     return redirect(url_for("index"))
+
 
 # endregion
 
@@ -1008,6 +1025,7 @@ def signup():
 
     # GET request: show the blank signup form.
     return render_template("signup.html", **_signup_form_state())
+
 
 # endregion
 
@@ -1388,6 +1406,7 @@ def verify_email_resend():
     flash("A new verification code has been sent to your email.", "success")
     return redirect(url_for("verify_email"))
 
+
 # endregion
 
 
@@ -1744,6 +1763,7 @@ def forgot_password_new():
     # GET request: show the new password form.
     return render_template("forgot_password_new.html")
 
+
 # endregion
 
 
@@ -1952,6 +1972,7 @@ def _service_row_to_card(row):
 def _status_title(st):
     s = (st or "").lower()
     return s.capitalize() if s else "Pending"
+
 
 # endregion
 
@@ -2285,6 +2306,7 @@ def create_service():
 
     return render_template("create_service.html")
 
+
 # endregion
 
 
@@ -2568,6 +2590,7 @@ def owner_application_reject(aid):
         )
     return redirect(url_for("owner_applications"))
 
+
 # endregion
 
 
@@ -2719,6 +2742,7 @@ def get_admin_dashboard_context():
 @app.route("/admin/dashboard")
 def admin_dashboard():
     return render_template("admin_dashboard.html", **get_admin_dashboard_context())
+
 
 # endregion
 
@@ -2921,6 +2945,7 @@ def admin_user_unsuspend(uid):
         conn.close()
     return redirect(url_for("admin_users"))
 
+
 # endregion
 
 
@@ -3047,6 +3072,7 @@ def admin_application_delete(aid):
     finally:
         conn.close()
     return redirect(url_for("admin_applications"))
+
 
 # endregion
 
@@ -3184,6 +3210,7 @@ def get_admin_analytics_context():
 def admin_analytics():
     return render_template("admin_analytics.html", **get_admin_analytics_context())
 
+
 # endregion
 
 
@@ -3280,6 +3307,7 @@ def get_sitter_dashboard_context():
 @app.route("/sitter")
 def sitter_dashboard():
     return render_template("sitter_dashboard.html", **get_sitter_dashboard_context())
+
 
 # endregion
 
@@ -3618,6 +3646,7 @@ def sitter_applications():
         sitter_applications_payload=apps,
     )
 
+
 # endregion
 
 
@@ -3650,6 +3679,7 @@ def chatbot_message():
             503,
         )
     return jsonify(reply=reply)
+
 
 # endregion
 
@@ -3770,6 +3800,7 @@ def api_notifications_list():
         )
     return jsonify({"notifications": out})
 
+
 # endregion
 
 
@@ -3783,6 +3814,7 @@ def api_admin_recent_activity():
         return jsonify({"error": "Unauthorized"}), 401
     payload = fetch_admin_dashboard_payload()
     return jsonify({"recentActivity": payload.get("recentActivity", [])})
+
 
 # endregion
 
@@ -4011,12 +4043,14 @@ def profile():
 
     return render_template("profile.html", **_profile_page_context(uid))
 
+
 # endregion
 
 
 # region 24. Booking and service end reminders
 # Background reminders: day-before booking (KL date), end-of-slot nudge for owners to complete + review;
 # start_booking_reminder_scheduler in __main__ (daemon thread, tick via PAWHUB_REMINDER_TICK_SEC).
+
 
 def run_booking_reminder_job():
     """
@@ -4153,6 +4187,7 @@ def start_booking_reminder_scheduler():
         daemon=True,
     )
     t.start()
+
 
 # endregion
 

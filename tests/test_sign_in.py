@@ -77,7 +77,7 @@ class SignInTests(unittest.TestCase):
 
     def test_fut008_1_correct_credentials(self):
         self.form['email'] = ' Alice@Example.com '
-        self.assert_authenticated('/')
+        self.assert_authenticated('/owner/dashboard')
 
     def test_fut008_2_incorrect_password(self):
         self.form['password'] = 'WrongPass@1'
@@ -95,7 +95,7 @@ class SignInTests(unittest.TestCase):
         self.mocks['render_template'].assert_not_called()
 
     def test_fut009_1_owner_session(self):
-        self.assert_authenticated('/')
+        self.assert_authenticated('/owner/dashboard')
 
     def test_fut009_2_sitter_session(self):
         self.row.update(user_id=102, username='Sam', email='sam@example.com',

@@ -98,7 +98,7 @@ class BookingConflictTests(unittest.TestCase):
 
     def test_owner_daily_bookings_and_dashboard_privacy(self):
         self.login("owner")
-        response = self.client.get("/")
+        response = self.client.get("/owner/dashboard")
         self.assertEqual(response.status_code, 200)
         self.assertIn(b"No bookings scheduled for today.", response.data)
         today = self.module.datetime.now(self.module.KL_TZ).date()
@@ -108,7 +108,7 @@ class BookingConflictTests(unittest.TestCase):
         self.conn.commit()
         bookings = self.module.fetch_daily_bookings(2, today, role="owner")
         self.assertEqual([b["service_id"] for b in bookings], [901])
-        response = self.client.get("/")
+        response = self.client.get("/owner/dashboard")
         self.assertEqual(response.status_code, 200)
         self.assertIn(b"Cheras", response.data)
         self.assertNotIn(b"Private booking instructions", response.data)

@@ -109,14 +109,14 @@ class OwnerDashboardFunctionalTests(unittest.TestCase):
 
     def test_FUT016_01_owner_access(self):
         payload, bookings = self.payload(1), [self.booking()]
-        with self.module.app.test_request_context('/'), patch.object(
+        with self.module.app.test_request_context('/owner/dashboard'), patch.object(
             self.module, 'session', {'role': 'owner', 'user_id': 42, 'display_name': 'Alice'}
         ), patch.object(self.module, 'fetch_owner_dashboard_stats', return_value=payload) as stats, patch.object(
             self.module, 'fetch_daily_bookings', return_value=bookings
         ) as daily, patch.object(self.module, 'render_template', return_value='OWNER HTML') as render:
-            self.assertEqual(request.endpoint, 'index')
+            self.assertEqual(request.endpoint, 'owner_dashboard')
             self.assertIsNone(self.module.mock_auth_gate())
-            self.assertEqual(self.module.index(), 'OWNER HTML')
+            self.assertEqual(self.module.owner_dashboard(), 'OWNER HTML')
             render.assert_called_once_with('owner_dashboard.html', user_display_name='Alice',
                 owner_dashboard_payload=payload, daily_bookings=bookings,
                 daily_booking_date='Tuesday, 15 December 2026', booking_role='owner')
@@ -124,7 +124,7 @@ class OwnerDashboardFunctionalTests(unittest.TestCase):
             daily.assert_called_once_with(42, TODAY, role='owner')
         self.db.assert_not_called()
 
-    def assert_nonowner(self, session_data, location=None):
+    def assert_home_response(self, session_data, location=None):
         with self.module.app.test_request_context('/'), patch.object(
             self.module, 'session', session_data
         ), patch.object(self.module, 'get_owner_dashboard_context') as context, patch.object(
@@ -141,13 +141,25 @@ class OwnerDashboardFunctionalTests(unittest.TestCase):
             context.assert_not_called()
         self.db.assert_not_called()
 
+    def test_owner_home_redirect(self):
+        self.assert_home_response({'role': 'owner', 'user_id': 42}, '/owner/dashboard')
+
+    def test_dashboard_access_gate(self):
+        for role, target in [(None, '/login?next=/owner/dashboard'),
+                             ('sitter', '/sitter'), ('admin', '/')]:
+            with self.subTest(role=role), self.module.app.test_request_context('/owner/dashboard'), patch.object(
+                self.module, 'session', {'role': role}
+            ):
+                result = self.module.mock_auth_gate()
+                self.assertEqual((result.status_code, result.location), (302, target))
+
     def test_FUT016_02_unauthenticated(self):
-        self.assert_nonowner({})
+        self.assert_home_response({})
 
     def test_FUT016_03_unauthorized_roles(self):
         for role, location in [('sitter', '/sitter'), ('admin', '/admin/dashboard')]:
             with self.subTest(role=role):
-                self.assert_nonowner({'role': role, 'user_id': 99}, location)
+                self.assert_home_response({'role': role, 'user_id': 99}, location)
 
     def test_FUT017_01_existing_booking(self):
         row = self.booking()
@@ -188,10 +200,10 @@ class OwnerDashboardFunctionalTests(unittest.TestCase):
         row = self.booking()
         daily_cursor.fetchall.return_value = [row]
         self.conn.execute.side_effect = cursors + [daily_cursor]
-        with self.module.app.test_request_context('/?owner_id=99'), patch.object(
+        with self.module.app.test_request_context('/owner/dashboard?owner_id=99'), patch.object(
             self.module, 'session', {'role': 'owner', 'user_id': 42, 'display_name': 'Alice'}
         ), patch.object(self.module, 'render_template', return_value='OWNER HTML') as render:
-            self.assertEqual(self.module.index(), 'OWNER HTML')
+            self.assertEqual(self.module.owner_dashboard(), 'OWNER HTML')
             render.assert_called_once_with('owner_dashboard.html', user_display_name='Alice',
                 owner_dashboard_payload=self.payload(1),
                 daily_bookings=[self.expected_booking(row, '10:00 AM', '12:00 PM')],
