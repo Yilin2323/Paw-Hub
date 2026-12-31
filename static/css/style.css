@@ -4467,6 +4467,7 @@ body {
     }
 
     /* Application status: vertical bar chart */
+    /* Bar chart container */
     .dash-app-bar-chart {
       display: flex;
       justify-content: space-around;
@@ -4509,7 +4510,11 @@ body {
       max-width: 4.5rem;
       min-height: 0;
       border-radius: 12px 12px 4px 4px;
-      transition: height 0.85s cubic-bezier(0.22, 1, 0.36, 1);
+      animation: dashBarGrow 0.85s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    @keyframes dashBarGrow {
+      from { height: 0%; }
     }
 
     .dash-app-bar-fill--pending {
@@ -4667,7 +4672,7 @@ body {
 
     @media (prefers-reduced-motion: reduce) {
       .dash-app-bar-fill {
-        transition: none;
+        animation: none;
       }
 
       .dash-chart-card {

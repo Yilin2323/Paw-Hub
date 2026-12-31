@@ -632,6 +632,8 @@ def fetch_owner_dashboard_stats(user_id):
             created_row["created_at"] if created_row else None
         )
 
+        # Count applications by status for the owner dashboard chart.
+        # Bar chart shows all applications for the owner's services, grouped by status.
         app_status = {"pending": 0, "approved": 0, "rejected": 0}
         for row in conn.execute(
             """
@@ -645,7 +647,7 @@ def fetch_owner_dashboard_stats(user_id):
         ):
             key = (row["st"] or "").lower()
             if key in app_status:
-                app_status[key] = int(row["c"])
+                app_status[key] = int(row["c"])  # convert to int for JSON serialization
 
         # Count completed jobs by service type for the owner dashboard chart.
         # For Donut chart, we only count services that are marked as "completed" by the owner.
@@ -3252,6 +3254,7 @@ def fetch_sitter_dashboard_stats(user_id):
             (user_id,),
         ).fetchone()["avg_r"]
 
+        # Bar chart counts for the sitter dashboard: pending / approved / rejected applications.
         app_status = {"pending": 0, "approved": 0, "rejected": 0}
         for row in conn.execute(
             """

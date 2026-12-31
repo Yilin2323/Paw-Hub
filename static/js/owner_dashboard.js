@@ -13,6 +13,7 @@
   }
 
   // Each service type gets its share of the full circle.
+  // Donut chart is drawn with a conic-gradient background on a circular div.
   function buildConicGradient(items) {
     const total = items.reduce((sum, item) => sum + item.value, 0);
     if (total <= 0) return "conic-gradient(#e2e8f0 0deg 360deg)";
@@ -89,90 +90,42 @@
     }
   }
 
-  function animateBarHeights(container) {
-    const fills = container.querySelectorAll(".dash-app-bar-fill");
-    const reduced =
-      typeof window.matchMedia === "function" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-    fills.forEach((el) => {
-      const target = el.getAttribute("data-height") || "0%";
-      if (reduced) {
-        el.style.height = target;
-      } else {
-        el.style.height = "0%";
-      }
-    });
-
-    if (reduced) return;
-
-    requestAnimationFrame(() => {
-      fills.forEach((el) => {
-        el.style.height = el.getAttribute("data-height") || "0%";
-      });
-    });
-  }
-
+  // Show applications received on this owner’s services, grouped by status in app.py.
   function renderApplicationStatus(dash) {
     const container = document.getElementById("dash-application-status");
     if (!container) return;
 
-    const pending = dash.applicationStatus.pending || 0;
-    const approved = dash.applicationStatus.approved || 0;
-    const rejected = dash.applicationStatus.rejected || 0;
-    const total = pending + approved + rejected;
+    const { pending = 0, approved = 0, rejected = 0 } = dash.applicationStatus;
+    const maxCount = Math.max(pending, approved, rejected);
 
-    if (total === 0) {
-      container.innerHTML = `<p class="text-muted mb-0 small">No application data available.</p>`;
+    // No applications yet. Show a message and avoid dividing by zero.
+    if (maxCount === 0) {
+      container.innerHTML = '<p class="text-muted mb-0 small">No application data available.</p>';
       return;
     }
 
-    const maxVal = Math.max(pending, approved, rejected, 1);
-    const pct = (n) => ((n / maxVal) * 100).toFixed(1);
+    // Reuse the same markup for all three bars. The largest count fills the track.
+    function createBar(label, count) {
+      const height = ((count / maxCount) * 100).toFixed(1);
+      return `
+        <div class="dash-app-bar-col">
+          <div class="dash-app-bar-value">${count}</div>
+          <div class="dash-app-bar-track">
+            <div class="dash-app-bar-fill dash-app-bar-fill--${label.toLowerCase()}"
+                 style="height: ${height}%"></div>
+          </div>
+          <div class="dash-app-bar-label">${label}</div>
+        </div>`;
+    }
 
+    // CSS (dashBarGrow) animates each bar from zero to its calculated height.
     container.innerHTML = `
-      <div
-        class="dash-app-bar-chart"
-        role="img"
-        aria-label="Application status: ${pending} pending, ${approved} approved, ${rejected} rejected"
-      >
-        <div class="dash-app-bar-col">
-          <div class="dash-app-bar-value">${pending}</div>
-          <div class="dash-app-bar-track">
-            <div
-              class="dash-app-bar-fill dash-app-bar-fill--pending"
-              style="height: 0%"
-              data-height="${pct(pending)}%"
-            ></div>
-          </div>
-          <div class="dash-app-bar-label">Pending</div>
-        </div>
-        <div class="dash-app-bar-col">
-          <div class="dash-app-bar-value">${approved}</div>
-          <div class="dash-app-bar-track">
-            <div
-              class="dash-app-bar-fill dash-app-bar-fill--approved"
-              style="height: 0%"
-              data-height="${pct(approved)}%"
-            ></div>
-          </div>
-          <div class="dash-app-bar-label">Approved</div>
-        </div>
-        <div class="dash-app-bar-col">
-          <div class="dash-app-bar-value">${rejected}</div>
-          <div class="dash-app-bar-track">
-            <div
-              class="dash-app-bar-fill dash-app-bar-fill--rejected"
-              style="height: 0%"
-              data-height="${pct(rejected)}%"
-            ></div>
-          </div>
-          <div class="dash-app-bar-label">Rejected</div>
-        </div>
-      </div>
-    `;
-
-    animateBarHeights(container);
+      <div class="dash-app-bar-chart" role="img"
+           aria-label="Application status: ${pending} pending, ${approved} approved, ${rejected} rejected">
+        ${createBar("Pending", pending)}
+        ${createBar("Approved", approved)}
+        ${createBar("Rejected", rejected)}
+      </div>`;
   }
 
   // Render the completed service counts and their legend.
