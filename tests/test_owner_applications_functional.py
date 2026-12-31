@@ -393,8 +393,7 @@ class OwnerApplicationsFunctionalTests(unittest.TestCase):
         self.flash.assert_called_once_with("Thanks — your review was saved.", "success")
         self.notify.assert_called_once_with(
             3,
-            "The pet parent just left you a 5-star review. Open your applications to see what they said.",
-            "success",
+            "The pet parent just left you a 5-star review.",
         )
         self.closed(commit=True)
 

@@ -2286,56 +2286,6 @@ def _admin_month_label(ym_key):
     return datetime.strptime(ym_key + "-01", "%Y-%m-%d").strftime("%b %Y")
 
 
-def _build_admin_ai_insights(payload):
-    lines = []
-    pop = payload.get("popularServices") or []
-    total_svc = int(payload.get("totalServices") or 0)
-    total_app = int(payload.get("totalApplications") or 0)
-    total_rev = int(payload.get("totalReviews") or 0)
-    attention = payload.get("attentionSitters") or []
-
-    if pop and pop[0]["count"] > 0:
-        top = pop[0]
-        runner = pop[1]["count"] if len(pop) > 1 else 0
-        completed = sum(item["count"] for item in pop)
-        if top["count"] >= max(2, (completed + 2) // 3):
-            lines.append(
-                f"{top['serviceType']} makes up a large share of completed jobs; prioritise sitter coverage for this category."
-            )
-        if runner > 0 and top["count"] >= runner * 2:
-            lines.append(
-                f"{top['serviceType']} demand is high relative to other types; more sitter participation may be needed."
-            )
-
-    if total_svc > 0 and total_app >= total_svc * 2:
-        lines.append(
-            "Application volume is high compared to listings; competition per job may be elevated."
-        )
-
-    if total_svc > 0 and total_rev < max(3, (total_svc + 1) // 2):
-        lines.append(
-            "Review volume is still modest; encourage owners to submit ratings after completed services."
-        )
-
-    if attention:
-        lines.append(
-            f"{len(attention)} sitter(s) have average ratings below 3/5; consider outreach or quality checks."
-        )
-
-    if not lines:
-        lines.append(
-            "Platform metrics look balanced. Keep monitoring monthly trends as volume grows."
-        )
-
-    seen = set()
-    out = []
-    for item in lines:
-        if item not in seen:
-            seen.add(item)
-            out.append(item)
-    return out[:8]
-
-
 def fetch_admin_analytics_payload():
     """Aggregates for admin analytics (SQLite)"""
     conn = get_db()
@@ -2428,7 +2378,6 @@ def fetch_admin_analytics_payload():
             "attentionSitters": attention_sitters,
             "popularServices": popular_services,
         }
-        payload["aiInsights"] = _build_admin_ai_insights(payload)
         return payload
     finally:
         conn.close()

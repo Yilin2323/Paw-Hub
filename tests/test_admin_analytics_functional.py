@@ -1,4 +1,4 @@
-"""FUT-043/044/045: displayed analytics only; legacy insight logic stubbed."""
+"""FUT-043/044/045: displayed analytics."""
 import unittest
 from unittest.mock import MagicMock, patch
 from flask import request
@@ -28,8 +28,6 @@ class AdminAnalyticsFunctionalTests(unittest.TestCase):
         self.session = {'role': 'admin', 'user_id': 1}
         self.enterContext(patch.object(self.module, 'session', self.session))
         self.enterContext(patch.object(self.module, '_admin_current_month_key', return_value='2026-10'))
-        # The page does not show insights. Do not execute or test the legacy helper.
-        self.enterContext(patch.object(self.module, '_build_admin_ai_insights', return_value=[]))
 
     def fixture(self, services=0, applications=0, reviews=0, registrations=(), sitters=(), popular=()):
         cursors = [MagicMock() for _ in range(6)]
@@ -62,9 +60,7 @@ class AdminAnalyticsFunctionalTests(unittest.TestCase):
         args, kwargs = self.render.call_args
         self.assertEqual(args, ('admin_analytics.html',))
         self.assertEqual(set(kwargs), {'admin_analytics_payload'})
-        actual = dict(kwargs['admin_analytics_payload'])
-        actual.pop('aiInsights', None)  # Deliberately outside this test's scope.
-        self.assertEqual(actual, expected)
+        self.assertEqual(kwargs['admin_analytics_payload'], expected)
         self.assertEqual([' '.join(c.args[0].split()) for c in self.conn.execute.call_args_list], QUERIES)
         self.assertTrue(all(len(c.args) == 1 and not c.kwargs for c in self.conn.execute.call_args_list))
         self.db.assert_called_once_with()
