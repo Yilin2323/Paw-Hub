@@ -12,67 +12,21 @@
     return SERVICE_DONUT_COLORS[item.label] || "#64748B";
   }
 
+  // Each service type gets its share of the full circle.
   function buildConicGradient(items) {
     const total = items.reduce((sum, item) => sum + item.value, 0);
+    if (total <= 0) return "conic-gradient(#e2e8f0 0deg 360deg)";
 
-    if (total <= 0) {
-      return "conic-gradient(#e2e8f0 0deg 360deg)";
-    }
-
-    let currentAngle = 0;
-    const stops = items.map((item) => {
-      const sliceAngle = (item.value / total) * 360;
-      const start = currentAngle;
-      const end = currentAngle + sliceAngle;
-      currentAngle = end;
-
-      return `${serviceColor(item)} ${start}deg ${end}deg`;
-    });
-
-    return `conic-gradient(${stops.join(", ")})`;
-  }
-
-  function buildPartialConicGradient(items, progress) {
-    const total = items.reduce((sum, item) => sum + item.value, 0);
-    if (total <= 0) {
-      return "conic-gradient(#e2e8f0 0deg 360deg)";
-    }
-    const t = Math.min(1, Math.max(0, progress));
-    if (t <= 0) {
-      return "conic-gradient(#e2e8f0 0deg 360deg)";
-    }
-
-    let currentAngle = 0;
+    let start = 0;
     const stops = [];
-    items.forEach((item) => {
-      const sliceAngle = (item.value / total) * 360 * t;
-      const start = currentAngle;
-      const end = currentAngle + sliceAngle;
-      currentAngle = end;
-      stops.push(
-        `${serviceColor(item)} ${start}deg ${end}deg`
-      );
-    });
-    if (currentAngle < 359.98) {
-      stops.push(`#e2e8f0 ${currentAngle}deg 360deg`);
+    for (const item of items) {
+      const sliceAngle = (item.value / total) * 360;
+      const end = start + sliceAngle;
+      stops.push(`${serviceColor(item)} ${start}deg ${end}deg`);
+      start = end;
     }
-    return `conic-gradient(${stops.join(", ")})`;
-  }
 
-  function animateDonutGradient(pieEl, items, durationMs) {
-    const start = performance.now();
-    function frame(now) {
-      const raw = Math.min((now - start) / durationMs, 1);
-      const eased = 1 - Math.pow(1 - raw, 3);
-      pieEl.style.background = buildPartialConicGradient(items, eased);
-      if (raw < 1) {
-        requestAnimationFrame(frame);
-      } else {
-        pieEl.style.background = buildConicGradient(items);
-      }
-    }
-    pieEl.style.background = buildPartialConicGradient(items, 0);
-    requestAnimationFrame(frame);
+    return `conic-gradient(${stops.join(", ")})`;
   }
 
   function prefersReducedMotion() {
@@ -228,8 +182,6 @@
     if (!pieEl || !legendEl) return;
 
     const items = dash.serviceCategoriesJoined || [];
-    const total = items.reduce((sum, item) => sum + item.value, 0);
-
     const shell = pieEl.closest(".dashboard-donut-shell");
 
     if (items.length === 0) {
@@ -254,13 +206,10 @@
       shell.classList.add("dash-donut-shell--enter");
     }
 
-    const reduced = prefersReducedMotion();
-    if (reduced) {
-      pieEl.style.background = buildConicGradient(items);
-    } else {
-      animateDonutGradient(pieEl, items, 950);
-    }
+    // CSS animates the whole donut on entry.
+    pieEl.style.background = buildConicGradient(items);
 
+    const reduced = prefersReducedMotion();
     legendEl.innerHTML = "";
 
     items.forEach((item, index) => {

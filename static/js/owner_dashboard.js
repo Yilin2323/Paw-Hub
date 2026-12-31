@@ -12,73 +12,21 @@
     return SERVICE_DONUT_COLORS[item.label] || "#64748B";
   }
 
-  // Build a conic-gradient CSS string from items with label and value for each slice in the donut chart.
+  // Each service type gets its share of the full circle.
   function buildConicGradient(items) {
-    // Calculate the total value of all items to determine the proportion of each slice.
     const total = items.reduce((sum, item) => sum + item.value, 0);
+    if (total <= 0) return "conic-gradient(#e2e8f0 0deg 360deg)";
 
-    //Handle Empty Data
-    if (total <= 0) {
-      return "conic-gradient(#e2e8f0 0deg 360deg)";
-      // If total is 0 or less, return a neutral gray gradient for the entire circle.
-    }
-
-    let currentAngle = 0;
-    const stops = items.map((item) => {
-      const sliceAngle = (item.value / total) * 360; // Calculate Slice Angle
-      const start = currentAngle;
-      const end = currentAngle + sliceAngle;
-      currentAngle = end; // to ensure the next slice starts where the previous one ended.
-
-      return `${serviceColor(item)} ${start}deg ${end}deg`;
-    });
-
-    return `conic-gradient(${stops.join(", ")})`; // Join all the slice definitions into a single conic-gradient CSS string.
-  }
-
-  /** Progress 0–1: colored arc grows clockwise; remainder stays neutral. */
-  function buildPartialConicGradient(items, progress) {
-    const total = items.reduce((sum, item) => sum + item.value, 0);
-    if (total <= 0) {
-      return "conic-gradient(#e2e8f0 0deg 360deg)";
-    }
-    const t = Math.min(1, Math.max(0, progress));
-    if (t <= 0) {
-      return "conic-gradient(#e2e8f0 0deg 360deg)";
-    }
-
-    let currentAngle = 0;
+    let start = 0;
     const stops = [];
-    items.forEach((item) => {
-      const sliceAngle = (item.value / total) * 360 * t;
-      const start = currentAngle;
-      const end = currentAngle + sliceAngle;
-      currentAngle = end;
-      stops.push(
-        `${serviceColor(item)} ${start}deg ${end}deg`
-      );
-    });
-    if (currentAngle < 359.98) {
-      stops.push(`#e2e8f0 ${currentAngle}deg 360deg`);
+    for (const item of items) {
+      const sliceAngle = (item.value / total) * 360;
+      const end = start + sliceAngle;
+      stops.push(`${serviceColor(item)} ${start}deg ${end}deg`);
+      start = end;
     }
-    return `conic-gradient(${stops.join(", ")})`;
-  }
 
-  // Animate the donut chart from 0 to full completion over a specified duration.
-  function animateDonutGradient(pieEl, items, durationMs) {
-    const start = performance.now();
-    function frame(now) {
-      const raw = Math.min((now - start) / durationMs, 1);
-      const eased = 1 - Math.pow(1 - raw, 3);
-      pieEl.style.background = buildPartialConicGradient(items, eased);
-      if (raw < 1) {
-        requestAnimationFrame(frame);
-      } else {
-        pieEl.style.background = buildConicGradient(items);
-      }
-    }
-    pieEl.style.background = buildPartialConicGradient(items, 0);
-    requestAnimationFrame(frame);
+    return `conic-gradient(${stops.join(", ")})`;
   }
 
   function prefersReducedMotion() {
@@ -227,7 +175,7 @@
     animateBarHeights(container);
   }
 
-  /** Render the service types pie chart and legend， fetch the data from the html, show the legend, */
+  // Render the completed service counts and their legend.
   function renderServiceTypesPie(dash) {
     const pieEl = document.getElementById("dash-service-pie");
     const legendEl = document.getElementById("dash-service-legend");
@@ -235,8 +183,6 @@
     if (!pieEl || !legendEl) return;
 
     const items = dash.serviceTypes || [];
-    const total = items.reduce((sum, item) => sum + item.value, 0);
-
     const shell = pieEl.closest(".dashboard-donut-shell");
 
     if (items.length === 0) {
@@ -261,13 +207,10 @@
       shell.classList.add("dash-donut-shell--enter");
     }
 
-    const reduced = prefersReducedMotion();
-    if (reduced) {
-      pieEl.style.background = buildConicGradient(items); // utilize the buildConicGradient function to create the gradient for the pie chart
-    } else {
-      animateDonutGradient(pieEl, items, 950);
-    }
+    // CSS animates the whole donut on entry.
+    pieEl.style.background = buildConicGradient(items);
 
+    const reduced = prefersReducedMotion();
     legendEl.innerHTML = "";
 
     items.forEach((item, index) => {
