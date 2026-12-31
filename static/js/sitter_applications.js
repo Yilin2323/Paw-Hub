@@ -1,5 +1,5 @@
 /**
- * Sitter applications — same layout classes as owner applications; data from sitterApplications.
+ * Sitter applications use the data supplied by the Flask template.
  */
 (function () {
   function esc(s) {
@@ -76,9 +76,7 @@
       typeof window.PAWHUB_SITTER_APPLICATIONS !== "undefined" &&
       Array.isArray(window.PAWHUB_SITTER_APPLICATIONS)
         ? window.PAWHUB_SITTER_APPLICATIONS
-        : typeof sitterApplications !== "undefined" && Array.isArray(sitterApplications)
-          ? sitterApplications
-          : [];
+        : [];
 
     var defaultAvatarUrl = (root.getAttribute("data-owner-avatar") || "").trim();
 
