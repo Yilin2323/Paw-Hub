@@ -647,6 +647,8 @@ def fetch_owner_dashboard_stats(user_id):
             if key in app_status:
                 app_status[key] = int(row["c"])
 
+        # Count completed jobs by service type for the owner dashboard chart.
+        # For Donut chart, we only count services that are marked as "completed" by the owner.
         counts_by_type = {}
         for row in conn.execute(
             """
@@ -2685,6 +2687,7 @@ def fetch_admin_dashboard_payload():
             ).fetchone()["c"]
         )
 
+        # Completed jobs by service type, highest count first. Include all known service types even if zero.
         counts_by_type = _admin_completed_job_counts(conn)
         service_types = [
             {"label": label, "value": counts_by_type[label]}
@@ -3263,6 +3266,7 @@ def fetch_sitter_dashboard_stats(user_id):
             if key in app_status:
                 app_status[key] = int(row["c"])
 
+        # Count completed jobs by service type for the sitter dashboard chart.
         counts_by_type = {}
         for row in conn.execute(
             """

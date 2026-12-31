@@ -13,17 +13,18 @@
   }
 
   // Each service type gets its share of the full circle.
+  // Build Donut chart using conic-gradient CSS property
   function buildConicGradient(items) {
     const total = items.reduce((sum, item) => sum + item.value, 0);
-    if (total <= 0) return "conic-gradient(#e2e8f0 0deg 360deg)";
+    if (total <= 0) return "conic-gradient(#e2e8f0 0deg 360deg)"; // if no items, show a light gray circle
 
     let start = 0;
     const stops = [];
     for (const item of items) {
-      const sliceAngle = (item.value / total) * 360;
+      const sliceAngle = (item.value / total) * 360; // calculate the angle for this slice
       const end = start + sliceAngle;
       stops.push(`${serviceColor(item)} ${start}deg ${end}deg`);
-      start = end;
+      start = end; // ensure the next slice starts where the previous one ended
     }
 
     return `conic-gradient(${stops.join(", ")})`;

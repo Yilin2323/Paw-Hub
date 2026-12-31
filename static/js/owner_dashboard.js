@@ -20,7 +20,7 @@
     let start = 0;
     const stops = [];
     for (const item of items) {
-      const sliceAngle = (item.value / total) * 360;
+      const sliceAngle = (item.value / total) * 360; // calculate the angle for this slice
       const end = start + sliceAngle;
       stops.push(`${serviceColor(item)} ${start}deg ${end}deg`);
       start = end;
