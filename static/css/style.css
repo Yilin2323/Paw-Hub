@@ -4513,7 +4513,8 @@ body {
       animation: dashBarGrow 0.85s cubic-bezier(0.22, 1, 0.36, 1);
     }
 
-    @keyframes dashBarGrow {
+    /* Bar chart entrance animation */
+    @keyframes dashBarGrow { 
       from { height: 0%; }
     }
 

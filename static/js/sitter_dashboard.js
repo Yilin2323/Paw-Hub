@@ -67,7 +67,7 @@
     if (myRatingEl) {
       const rating = dash.myRating;
       if (rating == null || Number.isNaN(Number(rating))) {
-        myRatingEl.textContent = "—";
+        myRatingEl.textContent = "—"; // No rating yet
       } else {
         const target = Number(rating);
         if (prefersReducedMotion()) {
@@ -94,8 +94,9 @@
     const container = document.getElementById("sitter-dash-application-status");
     if (!container) return;
 
-    const { pending = 0, approved = 0, rejected = 0 } = dash.applicationStatus;
+    const { pending = 0, approved = 0, rejected = 0 } = dash.applicationStatus; // from app.py 
     const maxCount = Math.max(pending, approved, rejected);
+    // max Count is used to scale the bar heights proportionally, act as base for the bar chart.
 
     // No applications yet. Show a message and avoid dividing by zero.
     if (maxCount === 0) {

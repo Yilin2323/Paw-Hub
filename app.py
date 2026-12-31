@@ -58,8 +58,11 @@ KL_TZ = ZoneInfo("Asia/Kuala_Lumpur")
 DATABASE = os.path.join(_APP_DIR, "PawHub.db")
 
 
+# SQLite connection helper: returns a new connection with row_factory set to sqlite3.Row
 def get_db():
     conn = sqlite3.connect(DATABASE)
+    conn.execute("PRAGMA foreign_keys = ON")
+
     conn.row_factory = sqlite3.Row
     return conn
 
@@ -721,6 +724,7 @@ def fetch_daily_bookings(user_id, today, role):
     finally:
         conn.close()
     bookings = []
+    # Time Overlap Algorithm
     for row in rows:
         start = _parse_service_start(row["service_date"], row["service_time"])
         duration = _service_duration_to_timedelta(row["duration"])
@@ -736,7 +740,11 @@ def fetch_daily_bookings(user_id, today, role):
                 f"{_format_service_time(end.strftime('%H:%M'))}"
             )
             bookings.append((start, booking))
-    bookings.sort(key=lambda item: (item[0], item[1]["service_id"]))
+        # Booking Sorting Algorithm
+    bookings.sort(
+        key=lambda item: (item[0], item[1]["service_id"])
+    )  #  can add on reverse=True, if want to sort in descending order
+
     return [booking for _, booking in bookings]
 
 
@@ -2320,14 +2328,16 @@ def create_service():
 # region 13. Owner applications, approval and rejection
 def _fetch_sitter_reputation_bundle(conn, sitter_id):
     """Average rating, count, and up to 3 most recent review snippets for a sitter."""
+
+    # Fetch the average rating and count of reviews for the sitter.
     agg = conn.execute(
-        """
-        SELECT AVG(rating) AS avg_r, COUNT(*) AS c
+        """SELECT AVG(rating) AS avg_r, COUNT(*) AS c
         FROM reviews
         WHERE sitter_id = ?
         """,
         (sitter_id,),
     ).fetchone()
+
     cnt = int(agg["c"] or 0)
     avg = None
     if cnt > 0 and agg["avg_r"] is not None:
@@ -2523,6 +2533,7 @@ def owner_application_approve(aid):
         notify_not_selected_sitter_ids = [
             int(rr["sitter_id"]) for rr in pending_other if rr["sitter_id"]
         ]
+        # CRUD : Update the applications and services tables to reflect the approval decision.
         conn.execute(
             "UPDATE applications SET status = 'rejected' WHERE service_id = ? AND application_id != ?",
             (sid, aid),
