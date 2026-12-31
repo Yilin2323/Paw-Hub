@@ -660,7 +660,10 @@ def fetch_owner_dashboard_stats(user_id):
             counts_by_type[row["st"]] = int(row["c"])
 
         service_types = [
-            {"label": name, "value": counts_by_type.get(name, 0)}
+            {
+                "label": name,
+                "value": counts_by_type.get(name, 0),
+            }  # if name not in counts_by_type, default to 0, Empty Data Handling
             for name in OWNER_DASHBOARD_SERVICE_TYPES
         ]
 
@@ -2604,6 +2607,7 @@ ADMIN_SERVICE_TYPE_ORDER = (
 )
 
 
+# calculate days since registration for admin dashboard stats, inclusive of signup day
 def _joined_days_since_registration(created_at_raw):
     """Calendar days on Paw Hub, inclusive of signup day (minimum 1)."""
     if created_at_raw is None:
@@ -2615,11 +2619,14 @@ def _joined_days_since_registration(created_at_raw):
         if "T" in s:
             d = datetime.fromisoformat(s.replace("Z", "+00:00")).date()
         else:
-            d = datetime.strptime(s[:10], "%Y-%m-%d").date()
+            d = datetime.strptime(  # strptime convert the string to datetime object,that python can understand.
+                s[:10],
+                "%Y-%m-%d",  #  # first 10 chars = YYYY-MM-DD, result eg : "2026-12-01"
+            ).date()  # only take the date part, ignore time
     except ValueError:
         return 1
     today = datetime.now(timezone.utc).date()
-    return max(1, (today - d).days + 1)
+    return max(1, (today - d).days + 1)  # +1 to include the signup day itself
 
 
 def _format_activity_timestamp(ts):

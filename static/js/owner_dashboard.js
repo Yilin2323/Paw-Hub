@@ -12,24 +12,28 @@
     return SERVICE_DONUT_COLORS[item.label] || "#64748B";
   }
 
+  // Build a conic-gradient CSS string from items with label and value for each slice in the donut chart.
   function buildConicGradient(items) {
+    // Calculate the total value of all items to determine the proportion of each slice.
     const total = items.reduce((sum, item) => sum + item.value, 0);
 
+    //Handle Empty Data
     if (total <= 0) {
       return "conic-gradient(#e2e8f0 0deg 360deg)";
+      // If total is 0 or less, return a neutral gray gradient for the entire circle.
     }
 
     let currentAngle = 0;
     const stops = items.map((item) => {
-      const sliceAngle = (item.value / total) * 360;
+      const sliceAngle = (item.value / total) * 360; // Calculate Slice Angle
       const start = currentAngle;
       const end = currentAngle + sliceAngle;
-      currentAngle = end;
+      currentAngle = end; // to ensure the next slice starts where the previous one ended.
 
       return `${serviceColor(item)} ${start}deg ${end}deg`;
     });
 
-    return `conic-gradient(${stops.join(", ")})`;
+    return `conic-gradient(${stops.join(", ")})`; // Join all the slice definitions into a single conic-gradient CSS string.
   }
 
   /** Progress 0–1: colored arc grows clockwise; remainder stays neutral. */
@@ -60,6 +64,7 @@
     return `conic-gradient(${stops.join(", ")})`;
   }
 
+  // Animate the donut chart from 0 to full completion over a specified duration.
   function animateDonutGradient(pieEl, items, durationMs) {
     const start = performance.now();
     function frame(now) {
@@ -222,6 +227,7 @@
     animateBarHeights(container);
   }
 
+  /** Render the service types pie chart and legend， fetch the data from the html, show the legend, */
   function renderServiceTypesPie(dash) {
     const pieEl = document.getElementById("dash-service-pie");
     const legendEl = document.getElementById("dash-service-legend");
@@ -257,7 +263,7 @@
 
     const reduced = prefersReducedMotion();
     if (reduced) {
-      pieEl.style.background = buildConicGradient(items);
+      pieEl.style.background = buildConicGradient(items); // utilize the buildConicGradient function to create the gradient for the pie chart
     } else {
       animateDonutGradient(pieEl, items, 950);
     }

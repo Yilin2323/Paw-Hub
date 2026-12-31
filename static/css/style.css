@@ -4532,6 +4532,7 @@ body {
     }
 
     /* Service types: donut + legend */
+    /* Donut Chart */
     .dashboard-pie-row {
       display: flex;
       align-items: center;
@@ -4539,6 +4540,7 @@ body {
       min-height: 11rem;
     }
 
+    /* container */
     .dashboard-donut-shell {
       position: relative;
       width: 11rem;
@@ -4561,6 +4563,7 @@ body {
       display: none;
     }
 
+    /* center circle , can change the display to none if what to make a normal pie chart*/
     .dashboard-donut-center {
       position: absolute;
       top: 50%;
@@ -4585,6 +4588,7 @@ body {
       transform-origin: center center;
     }
 
+    /* Donut chart entrance animation */
     @keyframes dashDonutShellEnter {
       from {
         opacity: 0.55;
