@@ -1,3 +1,4 @@
+# region 01. Imports and application setup
 import glob
 import os
 import re
@@ -28,81 +29,6 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from chatbot.assistant import reply_to
 
 _APP_DIR = os.path.dirname(os.path.abspath(__file__))
-AVATAR_MAX_BYTES = 5 * 1024 * 1024
-AVATAR_STATIC_PREFIX = "uploads/avatars"
-
-
-def _image_extension_from_magic(prefix: bytes):
-    """Return file suffix (e.g. '.png') from magic bytes, or None."""
-    if len(prefix) < 12:
-        return None
-    if prefix.startswith(b"\xff\xd8\xff"):
-        return ".jpg"
-    if prefix.startswith(b"\x89PNG\r\n\x1a\n"):
-        return ".png"
-    if prefix[:6] in (b"GIF87a", b"GIF89a"):
-        return ".gif"
-    if prefix.startswith(b"RIFF") and len(prefix) >= 12 and prefix[8:12] == b"WEBP":
-        return ".webp"
-    return None
-
-
-def _avatar_abs_dir():
-    return os.path.join(_APP_DIR, "static", "uploads", "avatars")
-
-
-def _static_file_exists(relative_under_static: str) -> bool:
-    if not relative_under_static or ".." in relative_under_static:
-        return False
-    parts = relative_under_static.replace("\\", "/").split("/")
-    full = os.path.realpath(os.path.join(_APP_DIR, "static", *parts))
-    root = os.path.realpath(os.path.join(_APP_DIR, "static"))
-    if full != root and not full.startswith(root + os.sep):
-        return False
-    return os.path.isfile(full)
-
-
-def _save_user_avatar_file(user_id: int, file_storage):
-    """
-    Validate and save uploaded avatar. Returns (ok, error_message, relative_static_path).
-    relative_static_path like 'uploads/avatars/3.png' for url_for('static', filename=...).
-    """
-    if not file_storage or not (file_storage.filename or "").strip():
-        return False, "No file selected.", None
-    raw = file_storage.read(AVATAR_MAX_BYTES + 1)
-    if len(raw) > AVATAR_MAX_BYTES:
-        return False, "Image must be 5 MB or smaller.", None
-    ext = _image_extension_from_magic(raw[:16])
-    if not ext:
-        return False, "Please upload a JPG, PNG, GIF, or WebP image.", None
-
-    dest_dir = _avatar_abs_dir()
-    os.makedirs(dest_dir, exist_ok=True)
-    for old in glob.glob(os.path.join(dest_dir, f"{int(user_id)}.*")):
-        try:
-            os.remove(old)
-        except OSError:
-            pass
-
-    basename = f"{int(user_id)}{ext}"
-    abs_path = os.path.join(dest_dir, basename)
-    try:
-        with open(abs_path, "wb") as f:
-            f.write(raw)
-    except OSError as e:
-        return False, f"Could not save image ({e}).", None
-
-    rel = f"{AVATAR_STATIC_PREFIX}/{basename}"
-    return True, "", rel
-
-
-def _avatar_url_for_storage(relative_path):
-    """Build avatar URL; fall back to neutral placeholder avatar."""
-    fn = (relative_path or "").strip()
-    if fn and _static_file_exists(fn):
-        return url_for("static", filename=fn)
-    return url_for("static", filename="images/avatar-placeholder.svg")
-
 
 try:
     from dotenv import load_dotenv
@@ -119,6 +45,12 @@ app.secret_key = os.environ.get("FLASK_SECRET_KEY") or os.environ.get(
 # Real-time layer (owner + sitter): WebSocket / polling; threading mode works with Flask dev server.
 socketio = SocketIO(app, cors_allowed_origins="*", async_mode="threading")
 
+KL_TZ = ZoneInfo("Asia/Kuala_Lumpur")
+
+# endregion
+
+
+# region 02. Database connection
 DATABASE = os.path.join(_APP_DIR, "PawHub.db")
 
 
@@ -127,12 +59,11 @@ def get_db():
     conn.row_factory = sqlite3.Row
     return conn
 
+# endregion
 
+
+# region 03. Real-time notifications and Socket.IO
 # --- Real-time notifications (Flask-SocketIO + SQLite `notifications` table) ---
-# Background reminders: day-before booking (KL date), end-of-slot nudge for owners to complete + review;
-# start_booking_reminder_scheduler in __main__ (daemon thread, tick via PAWHUB_REMINDER_TICK_SEC).
-
-
 def notification_user_room(user_id: int) -> str:
     """One Socket.IO room per recipient: user_<id> (owner or sitter)."""
     return f"user_{int(user_id)}"
@@ -246,195 +177,10 @@ def count_unread_notifications(user_id):
     finally:
         conn.close()
 
-
-OTP_LENGTH = 6
-OTP_EXPIRY_MINUTES = 10
-OTP_RESEND_SECONDS = 60
-MAIL_SERVER = os.environ.get("MAIL_SERVER", "smtp.gmail.com").strip()
-MAIL_PORT = int(os.environ.get("MAIL_PORT", "587") or "587")
-MAIL_USE_TLS = os.environ.get("MAIL_USE_TLS", "1").strip().lower() not in (
-    "0",
-    "false",
-    "no",
-)
-KL_TZ = ZoneInfo("Asia/Kuala_Lumpur")
-# Gmail also supports implicit TLS on port 465 (use when 587 is blocked or STARTTLS fails).
-MAIL_USE_SSL = os.environ.get("MAIL_USE_SSL", "0").strip().lower() in (
-    "1",
-    "true",
-    "yes",
-)
-
-# Duration option values: shared by create-service validation, end-of-slot reminders, and DB rows.
-# Keep in sync with templates/create_service.html (name="duration" options).
-SERVICE_DURATION_TO_TIMEDELTA = {
-    "30 Minutes": timedelta(minutes=30),
-    "1 Hour": timedelta(hours=1),
-    "2 Hours": timedelta(hours=2),
-    "4 Hours": timedelta(hours=4),
-    "8 Hours": timedelta(hours=8),
-    "1 Day": timedelta(days=1),
-    "2 Days": timedelta(days=2),
-    "3 Days": timedelta(days=3),
-    "1 Week": timedelta(weeks=1),
-}
+# endregion
 
 
-def run_booking_reminder_job():
-    """
-    One day before the booked service date (Kuala Lumpur calendar): notify owner and
-    assigned sitter once per service via create_notification (Socket.IO when online).
-    """
-    today_kl = datetime.now(KL_TZ).date()
-    booking_day_str = (today_kl + timedelta(days=1)).isoformat()
-    conn = get_db()
-    try:
-        rows = conn.execute(
-            """
-            SELECT service_id, owner_id, approved_sitter_id, service_type, pet_type,
-                   service_date, service_time, location
-            FROM services
-            WHERE service_date = ?
-              AND lower(status) IN ('approved', 'ongoing')
-              AND approved_sitter_id IS NOT NULL
-              AND IFNULL(booking_reminder_sent, 0) = 0
-            """,
-            (booking_day_str,),
-        ).fetchall()
-        for r in rows:
-            sid = int(r["service_id"])
-            oid = int(r["owner_id"])
-            sitter_id = int(r["approved_sitter_id"])
-            st = (r["service_type"] or "service").strip()
-            pt = (r["pet_type"] or "").strip()
-            date_disp = _format_service_date(r["service_date"])
-            time_disp = _format_service_time(r["service_time"])
-            loc = (r["location"] or "").strip()
-            loc_phrase = f" in {loc}" if loc else ""
-            msg_owner = f"Just a heads-up: your {st} visit is tomorrow ({date_disp}) at {time_disp}"
-            msg_sitter = (
-                f"You're on for {st} ({pt}) tomorrow ({date_disp}) at {time_disp}"
-            )
-            try:
-                create_notification(oid, msg_owner, "warning")
-                create_notification(sitter_id, msg_sitter, "warning")
-                conn.execute(
-                    "UPDATE services SET booking_reminder_sent = 1 WHERE service_id = ?",
-                    (sid,),
-                )
-                conn.commit()
-            except Exception as exc:
-                conn.rollback()
-                print(f"[pawhub reminders] service_id={sid}: {exc}")
-    finally:
-        conn.close()
-
-
-def _service_duration_to_timedelta(duration):
-    """Resolve a stored duration label to timedelta; None if missing or unknown."""
-    d = (duration or "").strip()
-    return SERVICE_DURATION_TO_TIMEDELTA.get(d)
-
-
-def run_service_end_reminder_job():
-    """
-    After scheduled end (start + duration in Kuala Lumpur wall time): notify the pet owner
-    once per service to mark the visit complete and leave a review (Socket.IO when online).
-    """
-    now_kl = datetime.now(KL_TZ).replace(tzinfo=None)
-    conn = get_db()
-    try:
-        rows = conn.execute(
-            """
-            SELECT service_id, owner_id, service_type, service_date, service_time, duration, location
-            FROM services
-            WHERE lower(status) IN ('approved', 'ongoing')
-              AND approved_sitter_id IS NOT NULL
-              AND IFNULL(service_end_reminder_sent, 0) = 0
-            """
-        ).fetchall()
-        for r in rows:
-            sid = int(r["service_id"])
-            oid = int(r["owner_id"])
-            start_dt = _parse_service_start(r["service_date"], r["service_time"])
-            delta = _service_duration_to_timedelta(r["duration"] or "")
-            if not start_dt or not delta:
-                continue
-            end_dt = start_dt + delta
-            if now_kl < end_dt:
-                continue
-            st = (r["service_type"] or "service").strip()
-            time_disp = _format_service_time(r["service_time"])
-            date_disp = _format_service_date(r["service_date"])
-            loc = (r["location"] or "").strip()
-            loc_phrase = f" ({loc})" if loc else ""
-            msg = (
-                f"Your {st} on {date_disp} at {time_disp}{loc_phrase} has reached its scheduled end. "
-                "Open Applications → Approved to mark the visit complete, then leave a star rating and review for your sitter."
-            )
-            try:
-                create_notification(oid, msg, "info")
-                conn.execute(
-                    "UPDATE services SET service_end_reminder_sent = 1 WHERE service_id = ?",
-                    (sid,),
-                )
-                conn.commit()
-            except Exception as exc:
-                conn.rollback()
-                print(f"[pawhub reminders] service_end service_id={sid}: {exc}")
-    finally:
-        conn.close()
-
-
-def _booking_reminder_scheduler_loop():
-    """Runs service-end nudges and day-before booking reminders on one tick (daemon thread)."""
-    initial_delay = int(
-        os.environ.get("BOOKING_REMINDER_START_DELAY_SEC", "15") or "15"
-    )
-    # End-of-slot checks need a short interval; BOOKING_REMINDER_INTERVAL_SEC is no longer read here.
-    tick = int(os.environ.get("PAWHUB_REMINDER_TICK_SEC", "60") or "60")
-    time.sleep(max(5, initial_delay))
-    while True:
-        try:
-            run_service_end_reminder_job()
-        except Exception as exc:
-            print(f"[pawhub reminders] service-end job error: {exc}")
-        try:
-            run_booking_reminder_job()
-        except Exception as exc:
-            print(f"[pawhub reminders] booking-day job error: {exc}")
-        time.sleep(max(30, tick))
-
-
-_booking_reminder_scheduler_started = False
-
-
-def start_booking_reminder_scheduler():
-    """Start background jobs: post-slot owner nudge + day-before booking reminders (see PAWHUB_REMINDER_TICK_SEC)."""
-    global _booking_reminder_scheduler_started
-    if _booking_reminder_scheduler_started:
-        return
-    _booking_reminder_scheduler_started = True
-    t = threading.Thread(
-        target=_booking_reminder_scheduler_loop,
-        name="pawhub-reminder-scheduler",
-        daemon=True,
-    )
-    t.start()
-
-
-def _mail_credentials():
-    """Load SMTP login from env; tolerate BOM, surrounding quotes, spaces in app passwords."""
-    raw_u = (os.environ.get("MAIL_USERNAME") or "").strip().lstrip("\ufeff")
-    raw_p = (os.environ.get("MAIL_PASSWORD") or "").strip().lstrip("\ufeff")
-    if (raw_p.startswith('"') and raw_p.endswith('"')) or (
-        raw_p.startswith("'") and raw_p.endswith("'")
-    ):
-        raw_p = raw_p[1:-1]
-    password = raw_p.replace(" ", "")
-    return raw_u, password
-
-
+# region 04. Database schema migrations
 def _migrate_users_email_otp_columns(conn):
     """Add email verification + OTP columns to existing SQLite DBs."""
     if not conn.execute(
@@ -640,214 +386,10 @@ ensure_services_end_reminder_schema()
 ensure_notifications_title_schema()
 ensure_notifications_legacy_application_fix()
 
-
-def _generate_otp_code():
-    return f"{secrets.randbelow(10**OTP_LENGTH):0{OTP_LENGTH}d}"
+# endregion
 
 
-def _utc_naive_iso(dt):
-    return dt.replace(tzinfo=None).isoformat(timespec="seconds")
-
-
-def _parse_utc_naive_iso(s):
-    if not s:
-        return None
-    try:
-        return datetime.fromisoformat(s)
-    except ValueError:
-        return None
-
-
-def mask_email_for_display(email):
-    if not email or "@" not in email:
-        return email or ""
-    local, domain = email.split("@", 1)
-    if len(local) <= 1:
-        return f"*@{domain}"
-    return f"{local[0]}***@{domain}"
-
-
-def _smtp_auth_failed_help():
-    return (
-        "Gmail: enable 2-Step Verification, create an App Password (Google Account → Security), "
-        "and put that 16-character password in MAIL_PASSWORD (not your normal Gmail password). "
-        "MAIL_USERNAME must be your full Gmail address. "
-        "If it still fails, try MAIL_USE_SSL=1, MAIL_PORT=465, or check a VPN/firewall blocking SMTP."
-    )
-
-
-def send_otp_email(to_address, otp_code, purpose):
-    """
-    Send a 6-digit OTP via SMTP. purpose: 'signup' | 'password_reset'.
-    Returns (success: bool, error_message: str).
-    """
-    from_addr, password = _mail_credentials()
-    if not from_addr or not password:
-        return (
-            False,
-            "Email could not be sent: set MAIL_USERNAME and MAIL_PASSWORD in .env.",
-        )
-
-    if purpose == "password_reset":
-        subject = "Your Paw Hub password reset code"
-        body_text = (
-            f"Your password reset code is: {otp_code}\n\n"
-            f"This code expires in {OTP_EXPIRY_MINUTES} minutes.\n"
-            "If you did not request a password reset, you can ignore this email.\n"
-        )
-    else:
-        subject = "Your Paw Hub verification code"
-        body_text = (
-            f"Your Paw Hub verification code is: {otp_code}\n\n"
-            f"This code expires in {OTP_EXPIRY_MINUTES} minutes.\n"
-            "If you did not create an account, you can ignore this email.\n"
-        )
-    msg = EmailMessage()
-    msg["Subject"] = subject
-    msg["From"] = formataddr(("Paw Hub", from_addr))
-    msg["To"] = to_address
-    msg.set_content(body_text)
-
-    def _send_with(smtp_factory, use_starttls):
-        with smtp_factory() as smtp:
-            if use_starttls:
-                smtp.starttls()
-            smtp.login(from_addr, password)
-            smtp.send_message(msg)
-
-    try:
-        if MAIL_USE_SSL:
-            _send_with(
-                lambda: smtplib.SMTP_SSL(MAIL_SERVER, MAIL_PORT, timeout=30),
-                False,
-            )
-        elif MAIL_USE_TLS:
-            _send_with(
-                lambda: smtplib.SMTP(MAIL_SERVER, MAIL_PORT, timeout=30),
-                True,
-            )
-        else:
-            _send_with(
-                lambda: smtplib.SMTP_SSL(MAIL_SERVER, MAIL_PORT, timeout=30),
-                False,
-            )
-    except smtplib.SMTPAuthenticationError as e:
-        extra = ""
-        if getattr(e, "smtp_code", None) is not None:
-            err_b = e.smtp_error
-            if isinstance(err_b, bytes):
-                err_b = err_b.decode("utf-8", errors="replace")
-            extra = f" [{e.smtp_code} {err_b}]"
-        return (
-            False,
-            "SMTP login was rejected (wrong username/password or account security settings)."
-            + extra
-            + " "
-            + _smtp_auth_failed_help(),
-        )
-    except OSError as e:
-        return (
-            False,
-            f"Email could not be sent ({e.__class__.__name__}). Check MAIL_* and network.",
-        )
-    except smtplib.SMTPException as e:
-        return False, f"Email could not be sent: {e}"
-
-    return True, ""
-
-
-def send_verification_otp_email(to_address, otp_code):
-    """Signup / email verification OTP (wrapper)."""
-    return send_otp_email(to_address, otp_code, "signup")
-
-
-def assign_and_email_otp(conn, user_id, email):
-    """
-    Generates a one-time password (OTP) for email verification and emails it to the user.
-
-    HOW IT WORKS (step by step):
-      1. Generate a random 6-digit OTP code.
-      2. Try to send it to the user's email first.
-         (If email fails, we stop here — no half-finished record is saved.)
-      3. Hash the OTP (so we never store the plain code in the database, only a scrambled version).
-      4. Save the hash + expiry time into the users table.
-
-    Returns (True, "") on success, or (False, error_message) if the email could not be sent.
-    """
-    otp = _generate_otp_code()  # e.g. "483920" — a random 6-digit string
-
-    # Try sending the OTP email first. If this fails, we return immediately without saving anything.
-    ok, err = send_otp_email(email, otp, "signup")
-    if not ok:
-        return ok, err  # Email failed — tell the caller what went wrong
-
-    # Hash the OTP before saving it.
-    # "Hashing" converts the code into a scrambled string (e.g. "pbkdf2:sha256:...").
-    # This means even if someone reads the database, they cannot see the original OTP.
-    otp_hash = generate_password_hash(otp)
-
-    now = datetime.now(timezone.utc)
-    expires = now + timedelta(
-        minutes=OTP_EXPIRY_MINUTES
-    )  # OTP is only valid for a limited time
-    sent_iso = _utc_naive_iso(now)
-    exp_iso = _utc_naive_iso(expires)
-
-    # Save the hashed OTP, its expiry time, and the send time into the database.
-    conn.execute(
-        """
-        UPDATE users
-        SET otp_code_hash = ?, otp_expires_at = ?, otp_last_sent_at = ?
-        WHERE user_id = ?
-        """,
-        (otp_hash, exp_iso, sent_iso, user_id),
-    )
-    return True, ""
-
-
-def assign_password_reset_otp(conn, user_id, email):
-    """
-    Generates and emails an OTP specifically for the "Forgot Password" reset flow.
-
-    This is separate from the signup email-verification OTP — it uses different
-    database columns (pwd_reset_otp_*) so the two flows never interfere with each other.
-
-    HOW IT WORKS:
-      1. Generate a random 6-digit OTP.
-      2. Send the OTP to the user's email (abort if sending fails).
-      3. Hash the OTP and save it with an expiry time in the database.
-
-    Returns (True, "") on success, or (False, error_message) on failure.
-    """
-    otp = _generate_otp_code()  # Random 6-digit code, e.g. "719023"
-
-    # Send the reset-password email first. If it fails, don't save anything.
-    ok, err = send_otp_email(email, otp, "password_reset")
-    if not ok:
-        return ok, err
-
-    # Hash the OTP before storing — we never save the plain code in the database.
-    otp_hash = generate_password_hash(otp)
-
-    now = datetime.now(timezone.utc)
-    expires = now + timedelta(
-        minutes=OTP_EXPIRY_MINUTES
-    )  # Code expires after a few minutes
-    sent_iso = _utc_naive_iso(now)
-    exp_iso = _utc_naive_iso(expires)
-
-    # Store the hashed OTP and timing info in the password-reset columns of the users table.
-    conn.execute(
-        """
-        UPDATE users
-        SET pwd_reset_otp_hash = ?, pwd_reset_otp_expires_at = ?, pwd_reset_otp_sent_at = ?
-        WHERE user_id = ?
-        """,
-        (otp_hash, exp_iso, sent_iso, user_id),
-    )
-    return True, ""
-
-
+# region 05. User lookup, authentication and role permissions
 def get_user_by_email(email):
     if not email:
         return None
@@ -889,1029 +431,6 @@ def get_user_by_id(user_id):
             """,
             (uid,),
         ).fetchone()
-    finally:
-        conn.close()
-
-
-def fetch_owner_dashboard_stats(user_id):
-    """Counts from DB for the logged-in owner (new users → zeros / empty)."""
-    if not user_id:
-        return {
-            "totalServices": 0,
-            "joinedDays": 1,
-            "applicationStatus": {"pending": 0, "approved": 0, "rejected": 0},
-            "serviceTypes": [
-                {"label": t, "value": 0} for t in OWNER_DASHBOARD_SERVICE_TYPES
-            ],
-        }
-    conn = get_db()
-    try:
-        total_services = conn.execute(
-            "SELECT COUNT(*) AS c FROM services WHERE owner_id = ?",
-            (user_id,),
-        ).fetchone()["c"]
-
-        created_row = conn.execute(
-            "SELECT created_at FROM users WHERE user_id = ?",
-            (user_id,),
-        ).fetchone()
-        joined_days = _joined_days_since_registration(
-            created_row["created_at"] if created_row else None
-        )
-
-        app_status = {"pending": 0, "approved": 0, "rejected": 0}
-        for row in conn.execute(
-            """
-            SELECT a.status AS st, COUNT(*) AS c
-            FROM applications a
-            INNER JOIN services s ON a.service_id = s.service_id
-            WHERE s.owner_id = ?
-            GROUP BY a.status
-            """,
-            (user_id,),
-        ):
-            key = (row["st"] or "").lower()
-            if key in app_status:
-                app_status[key] = int(row["c"])
-
-        counts_by_type = {}
-        for row in conn.execute(
-            """
-            SELECT service_type AS st, COUNT(*) AS c
-            FROM services
-            WHERE owner_id = ? AND lower(status) = 'completed'
-            GROUP BY service_type
-            """,
-            (user_id,),
-        ):
-            counts_by_type[row["st"]] = int(row["c"])
-
-        service_types = [
-            {"label": name, "value": counts_by_type.get(name, 0)}
-            for name in OWNER_DASHBOARD_SERVICE_TYPES
-        ]
-
-        return {
-            "totalServices": int(total_services),
-            "joinedDays": joined_days,
-            "applicationStatus": app_status,
-            "serviceTypes": service_types,
-        }
-    finally:
-        conn.close()
-
-
-ADMIN_SERVICE_TYPE_ORDER = (
-    "Pet Sitting",
-    "Pet Day Care",
-    "Pet Taxi",
-    "Pet Training",
-    "Dog Walking",
-)
-
-# Owner dashboard donut: completed jobs only (owner marked service complete).
-OWNER_DASHBOARD_SERVICE_TYPES = (
-    "Pet Day Care",
-    "Pet Sitting",
-    "Pet Training",
-    "Pet Taxi",
-    "Dog Walking",
-)
-
-# Sitter dashboard: same five types (counts = completed jobs as assigned sitter).
-SITTER_DASHBOARD_SERVICE_TYPES = OWNER_DASHBOARD_SERVICE_TYPES
-
-
-def _joined_days_since_registration(created_at_raw):
-    """Calendar days on Paw Hub, inclusive of signup day (minimum 1)."""
-    if created_at_raw is None:
-        return 1
-    s = str(created_at_raw).strip()
-    if not s:
-        return 1
-    try:
-        if "T" in s:
-            d = datetime.fromisoformat(s.replace("Z", "+00:00")).date()
-        else:
-            d = datetime.strptime(s[:10], "%Y-%m-%d").date()
-    except ValueError:
-        return 1
-    today = datetime.now(timezone.utc).date()
-    return max(1, (today - d).days + 1)
-
-
-def _format_activity_timestamp(ts):
-    if ts is None:
-        return ""
-    s = str(ts).strip()
-    if not s:
-        return ""
-    try:
-        head = s[:19]
-        dt_utc = datetime.strptime(head, "%Y-%m-%d %H:%M:%S").replace(
-            tzinfo=timezone.utc
-        )
-        dt_kl = dt_utc.astimezone(KL_TZ)
-        return dt_kl.strftime("%d %b %Y, %I:%M %p")
-    except ValueError:
-        return s
-
-
-def _admin_completed_job_counts(conn):
-    """Completed jobs by service type, highest count first."""
-    rows = conn.execute(
-        """
-        SELECT service_type AS st, COUNT(*) AS c
-        FROM services
-        WHERE lower(status) = 'completed'
-        GROUP BY service_type
-        ORDER BY c DESC
-        """
-    ).fetchall()
-    counts = {row["st"]: int(row["c"]) for row in rows}
-    for label in ADMIN_SERVICE_TYPE_ORDER:
-        counts.setdefault(label, 0)
-    return counts
-
-
-def fetch_admin_dashboard_payload():
-    """Aggregates for admin dashboard (SQLite)."""
-    conn = get_db()
-    try:
-        # "Users" for admin stats = owners + sitters only (excludes admin accounts)
-        total_users = int(
-            conn.execute(
-                "SELECT COUNT(*) AS c FROM users WHERE email_verified = 1 AND lower(role) IN ('owner', 'sitter')"
-            ).fetchone()["c"]
-        )
-
-        total_owners = int(
-            conn.execute(
-                "SELECT COUNT(*) AS c FROM users WHERE email_verified = 1 AND lower(role) = 'owner'"
-            ).fetchone()["c"]
-        )
-        total_sitters = int(
-            conn.execute(
-                "SELECT COUNT(*) AS c FROM users WHERE email_verified = 1 AND lower(role) = 'sitter'"
-            ).fetchone()["c"]
-        )
-
-        counts_by_type = _admin_completed_job_counts(conn)
-        service_types = [
-            {"label": label, "value": counts_by_type[label]}
-            for label in dict.fromkeys((*ADMIN_SERVICE_TYPE_ORDER, *counts_by_type))
-        ]
-
-        activity_rows = conn.execute(
-            """
-            SELECT username, role, created_at, user_id
-            FROM users
-            WHERE email_verified = 1 AND created_at IS NOT NULL
-            ORDER BY datetime(created_at) DESC, user_id DESC
-            LIMIT 3
-            """
-        ).fetchall()
-
-        recent_activity = []
-        today_kl = datetime.now(KL_TZ).date()
-        for r in activity_rows:
-            uname = (r["username"] or "").strip() or "A new user"
-            ts_raw = str(r["created_at"] or "").strip()
-            joined_when = "recently"
-            try:
-                dt_utc = datetime.strptime(ts_raw[:19], "%Y-%m-%d %H:%M:%S").replace(
-                    tzinfo=timezone.utc
-                )
-                dt_kl = dt_utc.astimezone(KL_TZ)
-                joined_when = (
-                    "today"
-                    if dt_kl.date() == today_kl
-                    else dt_kl.strftime("on %d %b %Y")
-                )
-            except ValueError:
-                pass
-
-            recent_activity.append(
-                {
-                    "summary": f"{uname} had joined Paw Hub {joined_when}.",
-                    "timeLabel": _format_activity_timestamp(r["created_at"]),
-                    "kind": "user",
-                }
-            )
-
-        return {
-            "totalUsers": total_users,
-            "totalOwners": total_owners,
-            "totalSitters": total_sitters,
-            "serviceTypes": service_types,
-            "recentActivity": recent_activity,
-        }
-    finally:
-        conn.close()
-
-
-def _admin_user_search_blob(**parts):
-    chunks = []
-    for v in parts.values():
-        if v is None:
-            continue
-        s = str(v).strip()
-        if s and s != "—":
-            chunks.append(s)
-    return re.sub(r"\s+", " ", " ".join(chunks)).lower()
-
-
-def _admin_rating_star_glyphs(numeric):
-    if numeric is None:
-        return ""
-    try:
-        n = int(round(min(5, max(0, float(numeric)))))
-    except (TypeError, ValueError):
-        return ""
-    return "\u2605" * n + "\u2606" * (5 - n)
-
-
-def _admin_user_row_dict(row, review_avg, review_text, is_suspended, *, role_key):
-    g = row["gender"]
-    gender_display = g if g else "—"
-    avg = review_avg
-    rating_numeric = None
-    if avg is not None:
-        try:
-            rating_numeric = float(avg)
-        except (TypeError, ValueError):
-            rating_numeric = None
-    if rating_numeric is not None:
-        rating_label = f"{rating_numeric:.1f}"
-    else:
-        rating_label = "—"
-    rev = (review_text or "").strip() or "—"
-    role_label = "Pet Owner" if role_key == "owner" else "Pet Sitter"
-    return {
-        "userId": row["user_id"],
-        "username": row["username"],
-        "email": row["email"],
-        "phone": row["phone_number"],
-        "gender": gender_display,
-        "ratingLabel": rating_label,
-        "ratingNumeric": rating_numeric,
-        "starGlyphs": _admin_rating_star_glyphs(rating_numeric),
-        "reviewSummary": rev,
-        "isSuspended": bool(is_suspended),
-        "roleKey": role_key,
-        "roleLabel": role_label,
-        "searchBlob": _admin_user_search_blob(
-            username=row["username"],
-            email=row["email"],
-            phone=row["phone_number"],
-            gender=gender_display,
-            review=rev,
-            role=role_label,
-        ),
-    }
-
-
-def fetch_admin_users_lists():
-    """Pet owners and sitters (SQLite). Sitters include review aggregates; owners do not."""
-    conn = get_db()
-    try:
-        sitter_review = {}
-        for r in conn.execute(
-            """
-            SELECT sitter_id AS uid,
-                   AVG(rating) AS avg_r,
-                   GROUP_CONCAT(TRIM(COALESCE(review_comment, '')), char(10)) AS txt
-            FROM reviews
-            GROUP BY sitter_id
-            """
-        ):
-            uid = r["uid"]
-            parts = [p.strip() for p in (r["txt"] or "").split("\n") if p.strip()]
-            merged = " · ".join(parts) if parts else ""
-            sitter_review[uid] = {"avg": r["avg_r"], "text": merged}
-
-        pet_owners = []
-        for row in conn.execute(
-            """
-            SELECT user_id, username, email, phone_number, gender, role, is_suspended
-            FROM users
-            WHERE email_verified = 1 AND lower(role) = 'owner'
-            ORDER BY lower(username)
-            """
-        ):
-            pet_owners.append(
-                _admin_user_row_dict(
-                    row,
-                    None,
-                    None,
-                    row["is_suspended"],
-                    role_key="owner",
-                )
-            )
-
-        pet_sitters = []
-        for row in conn.execute(
-            """
-            SELECT user_id, username, email, phone_number, gender, role, is_suspended
-            FROM users
-            WHERE email_verified = 1 AND lower(role) = 'sitter'
-            ORDER BY lower(username)
-            """
-        ):
-            agg = sitter_review.get(row["user_id"], {})
-            pet_sitters.append(
-                _admin_user_row_dict(
-                    row,
-                    agg.get("avg"),
-                    agg.get("text"),
-                    row["is_suspended"],
-                    role_key="sitter",
-                )
-            )
-
-        return pet_owners, pet_sitters
-    finally:
-        conn.close()
-
-
-def fetch_sitter_dashboard_stats(user_id):
-    """Counts from DB for the logged-in sitter (new users → zeros / empty)."""
-    if not user_id:
-        return {
-            "joinedServices": 0,
-            "myRating": None,
-            "applicationStatus": {"pending": 0, "approved": 0, "rejected": 0},
-            "serviceCategoriesJoined": [
-                {"label": t, "value": 0} for t in SITTER_DASHBOARD_SERVICE_TYPES
-            ],
-        }
-    conn = get_db()
-    try:
-        joined = conn.execute(
-            "SELECT COUNT(*) AS c FROM services WHERE approved_sitter_id = ?",
-            (user_id,),
-        ).fetchone()["c"]
-
-        avg_row = conn.execute(
-            "SELECT AVG(rating) AS avg_r FROM reviews WHERE sitter_id = ?",
-            (user_id,),
-        ).fetchone()["avg_r"]
-
-        app_status = {"pending": 0, "approved": 0, "rejected": 0}
-        for row in conn.execute(
-            """
-            SELECT status AS st, COUNT(*) AS c
-            FROM applications
-            WHERE sitter_id = ?
-            GROUP BY status
-            """,
-            (user_id,),
-        ):
-            key = (row["st"] or "").lower()
-            if key in app_status:
-                app_status[key] = int(row["c"])
-
-        counts_by_type = {}
-        for row in conn.execute(
-            """
-            SELECT s.service_type AS st, COUNT(*) AS c
-            FROM services s
-            WHERE s.approved_sitter_id = ? AND lower(s.status) = 'completed'
-            GROUP BY s.service_type
-            """,
-            (user_id,),
-        ):
-            counts_by_type[row["st"]] = int(row["c"])
-
-        categories = [
-            {"label": name, "value": counts_by_type.get(name, 0)}
-            for name in SITTER_DASHBOARD_SERVICE_TYPES
-        ]
-
-        my_rating = None
-        if avg_row is not None:
-            my_rating = round(float(avg_row), 1)
-
-        return {
-            "joinedServices": int(joined),
-            "myRating": my_rating,
-            "applicationStatus": app_status,
-            "serviceCategoriesJoined": categories,
-        }
-    finally:
-        conn.close()
-
-
-def _format_service_date(iso_date):
-    if not iso_date:
-        return "—"
-    try:
-        return datetime.strptime(str(iso_date)[:10], "%Y-%m-%d").strftime("%d %B %Y")
-    except (ValueError, TypeError):
-        return str(iso_date)
-
-
-def _parse_service_start(service_date, service_time):
-    """
-    Build a datetime from DB service_date/service_time.
-    Accepts common time shapes used in this project (HH:MM, HH:MM:SS, 12-hour AM/PM).
-    Returns None when parsing fails.
-    """
-    d = (str(service_date or "")[:10]).strip()
-    t = str(service_time or "").strip()
-    t_norm = " ".join(t.split())
-    if not d:
-        return None
-    if not t_norm:
-        t_norm = "00:00"
-    for fmt in (
-        "%Y-%m-%d %H:%M:%S",
-        "%Y-%m-%d %H:%M",
-        "%Y-%m-%d %H",
-        "%Y-%m-%d %I:%M %p",
-        "%Y-%m-%d %I:%M%p",
-        "%Y-%m-%d %I %p",
-        "%Y-%m-%d %I%p",
-    ):
-        try:
-            return datetime.strptime(f"{d} {t_norm}", fmt)
-        except ValueError:
-            continue
-    return None
-
-
-def _sitter_booking_time_error(
-    conn, sitter_id, service, service_id, *, include_pending=False
-):
-    """Check assignments and, when applying, pending applications; allow adjacent slots."""
-    start = _parse_service_start(service["service_date"], service["service_time"])
-    duration = _service_duration_to_timedelta(service["duration"])
-    if not start or not duration:
-        return "This service has invalid booking times. Please contact the owner."
-    end = start + duration
-    bookings = conn.execute(
-        """
-        SELECT service_date, service_time, duration FROM services
-        WHERE approved_sitter_id = ? AND service_id != ?
-          AND lower(status) IN ('approved', 'ongoing')
-        """,
-        (sitter_id, service_id),
-    ).fetchall()
-    pending_bookings = []
-    if include_pending:
-        pending_bookings = conn.execute(
-            """
-            SELECT s.service_date, s.service_time, s.duration
-            FROM services s
-            JOIN applications a ON a.service_id = s.service_id
-            WHERE a.sitter_id = ? AND s.service_id != ?
-              AND lower(a.status) = 'pending' AND lower(s.status) = 'pending'
-            """,
-            (sitter_id, service_id),
-        ).fetchall()
-    for booking in bookings + pending_bookings:
-        booked_start = _parse_service_start(
-            booking["service_date"], booking["service_time"]
-        )
-        booked_duration = _service_duration_to_timedelta(booking["duration"])
-        if not booked_start or not booked_duration:
-            return "An existing booking has invalid times. Please resolve it before booking another service."
-        if start < booked_start + booked_duration and booked_start < end:
-            if include_pending:
-                return "Time conflict: this service overlaps with an existing booking or pending application. You cannot apply for this service."
-            return "Time conflict: this service overlaps with an existing confirmed booking. You cannot apply for this service."
-    return None
-
-
-def _format_service_time(service_time):
-    if not service_time:
-        return "—"
-    t = str(service_time).strip()
-    t_norm = " ".join(t.split())
-    for fmt in ("%H:%M:%S", "%H:%M", "%H", "%I:%M %p", "%I:%M%p", "%I %p", "%I%p"):
-        try:
-            return datetime.strptime(t_norm, fmt).strftime("%I:%M %p").lstrip("0")
-        except ValueError:
-            continue
-    return t_norm
-
-
-def _is_service_in_past(row):
-    dt = _parse_service_start(row["service_date"], row["service_time"])
-    if not dt:
-        return False
-    now_kl = datetime.now(KL_TZ).replace(tzinfo=None)
-    return dt < now_kl
-
-
-def _format_posted_at(val):
-    """When the listing was created (services.created_at), for sitter cards."""
-    if not val:
-        return "—"
-    s = str(val).strip().replace("T", " ")
-    try:
-        if len(s) >= 19:
-            dt = datetime.strptime(s[:19], "%Y-%m-%d %H:%M:%S")
-        elif len(s) >= 16:
-            dt = datetime.strptime(s[:16], "%Y-%m-%d %H:%M")
-        else:
-            dt = datetime.strptime(s[:10], "%Y-%m-%d")
-        # SQLite CURRENT_TIMESTAMP is UTC; convert display to Malaysia time.
-        dt_kl = dt.replace(tzinfo=timezone.utc).astimezone(KL_TZ)
-        return dt_kl.strftime("%d %b %Y, %I:%M %p")
-    except (ValueError, TypeError):
-        return s[:19] if len(s) > 10 else "—"
-
-
-def _format_notification_created_at(val):
-    """Format notification timestamps to Kuala Lumpur local time."""
-    if not val:
-        return "—"
-    s = str(val).strip().replace("T", " ")
-    try:
-        if len(s) >= 19:
-            dt = datetime.strptime(s[:19], "%Y-%m-%d %H:%M:%S")
-        elif len(s) >= 16:
-            dt = datetime.strptime(s[:16], "%Y-%m-%d %H:%M")
-        else:
-            dt = datetime.strptime(s[:10], "%Y-%m-%d")
-        dt_kl = dt.replace(tzinfo=timezone.utc).astimezone(KL_TZ)
-        return dt_kl.strftime("%d %b %Y, %I:%M %p")
-    except (ValueError, TypeError):
-        return s[:19] if len(s) > 10 else "—"
-
-
-def _utc_ts_bundle_for_display(val):
-    """DB timestamps stored as UTC: ISO Z for clients + Kuala Lumpur label for tooltips."""
-    if val is None:
-        return {"iso": "", "labelKl": ""}
-    s = str(val).strip().replace("T", " ")
-    if not s:
-        return {"iso": "", "labelKl": ""}
-    dt_utc = None
-    try:
-        if len(s) >= 19:
-            dt_utc = datetime.strptime(s[:19], "%Y-%m-%d %H:%M:%S").replace(
-                tzinfo=timezone.utc
-            )
-        elif len(s) >= 16:
-            dtp = datetime.strptime(s[:16], "%Y-%m-%d %H:%M")
-            dt_utc = dtp.replace(tzinfo=timezone.utc)
-        elif len(s) >= 10:
-            dtp = datetime.strptime(s[:10], "%Y-%m-%d")
-            dt_utc = dtp.replace(tzinfo=timezone.utc)
-        else:
-            return {"iso": "", "labelKl": s[:32]}
-    except ValueError:
-        return {"iso": "", "labelKl": s[:19] if len(s) > 10 else s}
-    iso = dt_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
-    label_kl = dt_utc.astimezone(KL_TZ).strftime("%d %b %Y, %I:%M %p")
-    return {"iso": iso, "labelKl": label_kl}
-
-
-def _salary_display(val):
-    if val is None:
-        return "—"
-    v = float(val)
-    if abs(v - round(v)) < 0.001:
-        return f"RM {int(round(v))}"
-    return f"RM {v:.2f}"
-
-
-def _word_count(text):
-    if not text:
-        return 0
-    return len([w for w in str(text).split() if w])
-
-
-def _service_row_to_card(row):
-    return {
-        "id": row["service_id"],
-        "serviceType": row["service_type"],
-        "petType": row["pet_type"],
-        "pets": row["number_of_pets"],
-        "date": _format_service_date(row["service_date"]),
-        "time": _format_service_time(row["service_time"]),
-        "location": row["location"],
-        "salary": _salary_display(row["salary"]),
-        "description": (row["description"] or "").strip(),
-        "sitterApplied": row["approved_sitter_id"] is not None,
-        "postedAt": _format_posted_at(row["created_at"]),
-    }
-
-
-def _service_row_to_card_for_sitter(row):
-    """Adds owner username; postedAt comes from _service_row_to_card (under status badge)."""
-    card = _service_row_to_card(row)
-    card["ownerName"] = (row["owner_name"] or "").strip() or "Owner"
-    return card
-
-
-def _fetch_sitter_reputation_bundle(conn, sitter_id):
-    """Average rating, count, and up to 3 most recent review snippets for a sitter."""
-    agg = conn.execute(
-        """
-        SELECT AVG(rating) AS avg_r, COUNT(*) AS c
-        FROM reviews
-        WHERE sitter_id = ?
-        """,
-        (sitter_id,),
-    ).fetchone()
-    cnt = int(agg["c"] or 0)
-    avg = None
-    if cnt > 0 and agg["avg_r"] is not None:
-        avg = round(float(agg["avg_r"]), 1)
-    rev_rows = conn.execute(
-        """
-        SELECT rating, review_comment, created_at
-        FROM reviews
-        WHERE sitter_id = ?
-        ORDER BY datetime(created_at) DESC
-        LIMIT 3
-        """,
-        (sitter_id,),
-    ).fetchall()
-    past = []
-    for rr in rev_rows:
-        ts = _utc_ts_bundle_for_display(rr["created_at"])
-        past.append(
-            {
-                "rating": int(rr["rating"]),
-                "comment": (rr["review_comment"] or "").strip(),
-                "createdAtIso": ts["iso"],
-                "createdAtLabelKl": ts["labelKl"],
-            }
-        )
-    return {"avgRating": avg, "reviewCount": cnt, "pastReviews": past}
-
-
-def fetch_owner_service_partition(owner_id):
-    """Owner My Services: pending listings, active jobs (approved/ongoing), and completed."""
-    if not owner_id:
-        return {"latest": [], "upcoming": [], "completed": []}
-    conn = get_db()
-    try:
-        rows = conn.execute(
-            """
-            SELECT * FROM services
-            WHERE owner_id = ?
-            ORDER BY service_id DESC
-            """,
-            (owner_id,),
-        ).fetchall()
-        latest, upcoming, completed = [], [], []
-        for r in rows:
-            card = _service_row_to_card(r)
-            st = (r["status"] or "").lower()
-            if st == "pending":
-                if not _is_service_in_past(r):
-                    latest.append(card)
-            elif st in ("approved", "ongoing"):
-                # Keep assigned jobs visible in Upcoming until owner marks complete.
-                upcoming.append(card)
-            elif st == "completed":
-                completed.append(card)
-        return {"latest": latest, "upcoming": upcoming, "completed": completed}
-    finally:
-        conn.close()
-
-
-def fetch_sitter_service_partition(sitter_id):
-    if not sitter_id:
-        return {"browse": [], "upcoming": [], "completed": []}
-    conn = get_db()
-    try:
-        pending_rows = conn.execute(
-            """
-            SELECT service_id FROM applications
-            WHERE sitter_id = ? AND lower(status) = 'pending'
-            """,
-            (sitter_id,),
-        ).fetchall()
-        pending_apply_ids = {int(r["service_id"]) for r in pending_rows}
-        rejected_rows = conn.execute(
-            """
-            SELECT service_id FROM applications
-            WHERE sitter_id = ? AND lower(status) = 'rejected'
-            """,
-            (sitter_id,),
-        ).fetchall()
-        rejected_apply_ids = {int(r["service_id"]) for r in rejected_rows}
-
-        browse_rows = conn.execute(
-            """
-            SELECT s.*, u.username AS owner_name
-            FROM services s
-            INNER JOIN users u ON u.user_id = s.owner_id
-            WHERE s.status = 'pending' AND s.owner_id != ?
-            ORDER BY s.service_id DESC
-            """,
-            (sitter_id,),
-        ).fetchall()
-        up_rows = conn.execute(
-            """
-            SELECT s.*, u.username AS owner_name
-            FROM services s
-            INNER JOIN users u ON u.user_id = s.owner_id
-            WHERE s.approved_sitter_id = ? AND s.status IN ('approved', 'ongoing')
-            ORDER BY s.service_id DESC
-            """,
-            (sitter_id,),
-        ).fetchall()
-        done_rows = conn.execute(
-            """
-            SELECT s.*, u.username AS owner_name
-            FROM services s
-            INNER JOIN users u ON u.user_id = s.owner_id
-            WHERE s.approved_sitter_id = ? AND s.status = 'completed'
-            ORDER BY s.service_id DESC
-            """,
-            (sitter_id,),
-        ).fetchall()
-        browse_cards = []
-        for r in browse_rows:
-            sid_svc = int(r["service_id"])
-            if sid_svc in rejected_apply_ids:
-                continue
-            if _is_service_in_past(r):
-                continue
-            card = _service_row_to_card_for_sitter(r)
-            card["alreadyApplied"] = sid_svc in pending_apply_ids
-            card["applicationBlockedReason"] = (
-                _sitter_booking_time_error(
-                    conn, sitter_id, r, sid_svc, include_pending=True
-                )
-                if not card["alreadyApplied"]
-                else None
-            )
-            browse_cards.append(card)
-        upcoming_cards = []
-        for r in up_rows:
-            # Keep approved/ongoing jobs visible for sitter tracking even after start time.
-            upcoming_cards.append(_service_row_to_card_for_sitter(r))
-        return {
-            "browse": browse_cards,
-            "upcoming": upcoming_cards,
-            "completed": [_service_row_to_card_for_sitter(r) for r in done_rows],
-        }
-    finally:
-        conn.close()
-
-
-def fetch_sitter_apply_defaults(user_id):
-    """Prefill apply modal from account (username as display name)."""
-    if not user_id:
-        return {
-            "name": "",
-            "phone": "",
-            "gender": "",
-            "experienceYears": 0,
-        }
-    conn = get_db()
-    try:
-        row = conn.execute(
-            """
-            SELECT username, phone_number, gender, experience_years
-            FROM users WHERE user_id = ?
-            """,
-            (user_id,),
-        ).fetchone()
-        if not row:
-            return {
-                "name": "",
-                "phone": "",
-                "gender": "",
-                "experienceYears": 0,
-            }
-        ey = row["experience_years"]
-        try:
-            exp = int(ey) if ey is not None else 0
-        except (TypeError, ValueError):
-            exp = 0
-        g = (row["gender"] or "").strip()
-        if g not in ("Male", "Female"):
-            g = ""
-        return {
-            "name": (row["username"] or "").strip(),
-            "phone": (row["phone_number"] or "").strip(),
-            "gender": g,
-            "experienceYears": max(0, min(60, exp)),
-        }
-    finally:
-        conn.close()
-
-
-def fetch_notifications_for_user(user_id):
-    if not user_id:
-        return []
-    conn = get_db()
-    try:
-        rows = conn.execute(
-            """
-            SELECT notification_id, title, message, notif_type, is_read, created_at
-            FROM notifications
-            WHERE user_id = ?
-            ORDER BY notification_id DESC
-            """,
-            (user_id,),
-        ).fetchall()
-        out = []
-        for r in rows:
-            ts = _utc_ts_bundle_for_display(r["created_at"])
-            headline = _notification_title_fallback(r["notif_type"], r["message"])
-            out.append(
-                {
-                    "notification_id": r["notification_id"],
-                    "title": headline,
-                    "message": r["message"],
-                    "notif_type": r["notif_type"],
-                    "is_read": int(r["is_read"] or 0),
-                    "created_at": ts["labelKl"] or "—",
-                    "created_at_iso": ts["iso"],
-                }
-            )
-        return out
-    finally:
-        conn.close()
-
-
-def _status_title(st):
-    s = (st or "").lower()
-    return s.capitalize() if s else "Pending"
-
-
-def fetch_owner_applications_payload(owner_id):
-    if not owner_id:
-        return []
-    conn = get_db()
-    try:
-        rows = conn.execute(
-            """
-            SELECT a.application_id, a.service_id AS job_service_id, a.sitter_id,
-                   a.applicant_name, a.applicant_phone,
-                   a.applicant_gender, a.experience_years, a.applicant_age,
-                   a.short_description, a.status, s.service_type, s.pet_type, s.number_of_pets,
-                   s.status AS service_status,
-                   u.email AS sitter_email,
-                   u.avatar_filename AS sitter_avatar_filename
-            FROM applications a
-            INNER JOIN services s ON s.service_id = a.service_id
-            INNER JOIN users u ON u.user_id = a.sitter_id
-            WHERE s.owner_id = ?
-            ORDER BY a.application_id DESC
-            """,
-            (owner_id,),
-        ).fetchall()
-        sitter_ids = {int(r["sitter_id"]) for r in rows}
-        rep_map = {
-            sid: _fetch_sitter_reputation_bundle(conn, sid) for sid in sitter_ids
-        }
-        out = []
-        for r in rows:
-            ey = r["experience_years"]
-            exp = f"{int(ey)} years" if ey is not None else "—"
-            sitter_user_id = int(r["sitter_id"])
-            rep = rep_map.get(sitter_user_id) or {
-                "avgRating": None,
-                "reviewCount": 0,
-                "pastReviews": [],
-            }
-            svc_st = (r["service_status"] or "").lower()
-            app_raw = (r["status"] or "").lower()
-            job_id = int(r["job_service_id"])
-
-            review_eligible = False
-            has_review = False
-            my_rating = None
-            my_comment = ""
-            my_ts = {"iso": "", "labelKl": ""}
-            if app_raw == "approved" and svc_st == "completed":
-                svc_row = conn.execute(
-                    """
-                    SELECT approved_sitter_id FROM services
-                    WHERE service_id = ? AND owner_id = ?
-                    """,
-                    (job_id, owner_id),
-                ).fetchone()
-                if svc_row and svc_row["approved_sitter_id"]:
-                    review_eligible = True
-                    rev = conn.execute(
-                        """
-                        SELECT rating, review_comment, created_at
-                        FROM reviews
-                        WHERE service_id = ?
-                        """,
-                        (job_id,),
-                    ).fetchone()
-                    if rev:
-                        has_review = True
-                        my_rating = int(rev["rating"])
-                        my_comment = (rev["review_comment"] or "").strip()
-                        my_ts = _utc_ts_bundle_for_display(rev["created_at"])
-
-            age_val = r["applicant_age"]
-            try:
-                age_disp = str(int(age_val)) if age_val is not None else "—"
-            except (TypeError, ValueError):
-                age_disp = "—"
-
-            rec = {
-                "applicationId": r["application_id"],
-                "serviceId": job_id,
-                "serviceStatus": svc_st,
-                "sitterId": sitter_user_id,
-                "name": r["applicant_name"],
-                "gender": r["applicant_gender"] or "—",
-                "age": age_disp,
-                "experience": exp,
-                "avgRating": rep["avgRating"],
-                "reviewCount": rep["reviewCount"],
-                "pastReviews": rep["pastReviews"],
-                "serviceType": r["service_type"],
-                "petType": r["pet_type"] or "",
-                "pets": int(r["number_of_pets"] or 0) or 1,
-                "status": _status_title(r["status"]),
-                "description": (r["short_description"] or "").strip(),
-                # Privacy: owner can view sitter phone only after this application is approved.
-                "phone": (r["applicant_phone"] or "") if app_raw == "approved" else "",
-                "phoneLocked": app_raw != "approved",
-                "email": (r["sitter_email"] or "").strip(),
-                "avatarUrl": _avatar_url_for_storage(r["sitter_avatar_filename"]),
-                "reviewEligible": review_eligible,
-                "hasReview": has_review,
-            }
-            if has_review:
-                rec["myReviewRating"] = my_rating
-                rec["myReviewComment"] = my_comment
-                rec["myReviewAtIso"] = my_ts["iso"]
-                rec["myReviewAtLabelKl"] = my_ts["labelKl"]
-            out.append(rec)
-        return out
-    finally:
-        conn.close()
-
-
-def fetch_sitter_applications_payload(sitter_id):
-    if not sitter_id:
-        return []
-    conn = get_db()
-    try:
-        rows = conn.execute(
-            """
-            SELECT a.application_id, a.status,
-                   s.service_type, s.pet_type, s.number_of_pets, s.service_date, s.service_time,
-                   s.location, s.salary, s.full_address, s.pickup_address, s.destination_address,
-                   o.username AS owner_name, o.phone_number AS owner_phone,
-                   o.email AS owner_email,
-                   o.avatar_filename AS owner_avatar_filename
-            FROM applications a
-            INNER JOIN services s ON s.service_id = a.service_id
-            INNER JOIN users o ON o.user_id = s.owner_id
-            WHERE a.sitter_id = ?
-            ORDER BY a.application_id DESC
-            """,
-            (sitter_id,),
-        ).fetchall()
-        out = []
-        for r in rows:
-            out.append(
-                {
-                    "applicationId": r["application_id"],
-                    "serviceType": r["service_type"],
-                    "petType": r["pet_type"],
-                    "pets": int(r["number_of_pets"] or 0) or 1,
-                    "date": _format_service_date(r["service_date"]),
-                    "time": r["service_time"] or "—",
-                    "location": r["location"],
-                    "salary": _salary_display(r["salary"]),
-                    "ownerName": r["owner_name"],
-                    "status": _status_title(r["status"]),
-                    "ownerPhone": (r["owner_phone"] or "").strip(),
-                    "ownerEmail": (r["owner_email"] or "").strip(),
-                    "ownerAvatarUrl": _avatar_url_for_storage(
-                        r["owner_avatar_filename"]
-                    ),
-                    # PRIVACY: Full address is only sent to the frontend if this application is 'approved'.
-                    # For pending or rejected applications, fullAddress is returned as an empty string
-                    # so the sitter cannot see the address until the owner officially approves them.
-                    "pickupAddress": (
-                        (r["pickup_address"] or "").strip()
-                        if (r["status"] or "").lower() == "approved"
-                        else ""
-                    ),
-                    "destinationAddress": (
-                        (r["destination_address"] or "").strip()
-                        if (r["status"] or "").lower() == "approved"
-                        else ""
-                    ),
-                    "fullAddress": (
-                        (r["full_address"] or "").strip()
-                        if (r["status"] or "").lower() == "approved"
-                        else ""
-                    ),
-                }
-            )
-        return out
     finally:
         conn.close()
 
@@ -2065,6 +584,87 @@ def mock_auth_gate():
             return redirect(url_for("sitter_dashboard"))
         return redirect(url_for("login"))
 
+# endregion
+
+
+# region 06. Owner dashboard and shared daily bookings
+# Owner dashboard donut: completed jobs only (owner marked service complete).
+OWNER_DASHBOARD_SERVICE_TYPES = (
+    "Pet Day Care",
+    "Pet Sitting",
+    "Pet Training",
+    "Pet Taxi",
+    "Dog Walking",
+)
+
+
+def fetch_owner_dashboard_stats(user_id):
+    """Counts from DB for the logged-in owner (new users → zeros / empty)."""
+    if not user_id:
+        return {
+            "totalServices": 0,
+            "joinedDays": 1,
+            "applicationStatus": {"pending": 0, "approved": 0, "rejected": 0},
+            "serviceTypes": [
+                {"label": t, "value": 0} for t in OWNER_DASHBOARD_SERVICE_TYPES
+            ],
+        }
+    conn = get_db()
+    try:
+        total_services = conn.execute(
+            "SELECT COUNT(*) AS c FROM services WHERE owner_id = ?",
+            (user_id,),
+        ).fetchone()["c"]
+
+        created_row = conn.execute(
+            "SELECT created_at FROM users WHERE user_id = ?",
+            (user_id,),
+        ).fetchone()
+        joined_days = _joined_days_since_registration(
+            created_row["created_at"] if created_row else None
+        )
+
+        app_status = {"pending": 0, "approved": 0, "rejected": 0}
+        for row in conn.execute(
+            """
+            SELECT a.status AS st, COUNT(*) AS c
+            FROM applications a
+            INNER JOIN services s ON a.service_id = s.service_id
+            WHERE s.owner_id = ?
+            GROUP BY a.status
+            """,
+            (user_id,),
+        ):
+            key = (row["st"] or "").lower()
+            if key in app_status:
+                app_status[key] = int(row["c"])
+
+        counts_by_type = {}
+        for row in conn.execute(
+            """
+            SELECT service_type AS st, COUNT(*) AS c
+            FROM services
+            WHERE owner_id = ? AND lower(status) = 'completed'
+            GROUP BY service_type
+            """,
+            (user_id,),
+        ):
+            counts_by_type[row["st"]] = int(row["c"])
+
+        service_types = [
+            {"label": name, "value": counts_by_type.get(name, 0)}
+            for name in OWNER_DASHBOARD_SERVICE_TYPES
+        ]
+
+        return {
+            "totalServices": int(total_services),
+            "joinedDays": joined_days,
+            "applicationStatus": app_status,
+            "serviceTypes": service_types,
+        }
+    finally:
+        conn.close()
+
 
 def get_owner_dashboard_context():
     uid = session.get("user_id")
@@ -2078,10 +678,6 @@ def get_owner_dashboard_context():
         "daily_booking_date": today.strftime("%A, %d %B %Y"),
         "booking_role": "owner",
     }
-
-
-def fetch_sitter_daily_bookings(user_id, today):
-    return fetch_daily_bookings(user_id, today, role="sitter")
 
 
 def fetch_daily_bookings(user_id, today, role):
@@ -2128,265 +724,10 @@ def fetch_daily_bookings(user_id, today, role):
     bookings.sort(key=lambda item: (item[0], item[1]["service_id"]))
     return [booking for _, booking in bookings]
 
-
-def get_sitter_dashboard_context():
-    uid = session.get("user_id")
-    stats = fetch_sitter_dashboard_stats(uid)
-    today = datetime.now(KL_TZ).date()
-    return {
-        "sitter_display_name": session.get("display_name") or "Member",
-        "sitter_dashboard_payload": stats,
-        "booking_role": "sitter",
-        "daily_bookings": fetch_sitter_daily_bookings(uid, today),
-        "daily_booking_date": today.strftime("%A, %d %B %Y"),
-    }
+# endregion
 
 
-def get_admin_dashboard_context():
-    return {
-        "admin_display_name": session.get("display_name") or "Admin",
-        "admin_dashboard_payload": fetch_admin_dashboard_payload(),
-    }
-
-
-def get_admin_users_context():
-    owners, sitters = fetch_admin_users_lists()
-    rows = sorted(owners + sitters, key=lambda r: r["username"].lower())
-    return {
-        "admin_pet_owners": owners,
-        "admin_pet_sitters": sitters,
-        "admin_users_rows": rows,
-        "admin_users_count": len(rows),
-    }
-
-
-def _admin_application_status_label(st):
-    s = (st or "").lower()
-    if s == "approved":
-        return "Approved"
-    if s == "rejected":
-        return "Rejected"
-    return "Pending"
-
-
-def fetch_admin_applications_rows():
-    """All applications with service and user names for the admin applications page (SQLite)."""
-    conn = get_db()
-    try:
-        rows = conn.execute(
-            """
-            SELECT
-                a.application_id,
-                a.applicant_name,
-                a.applicant_phone,
-                a.applicant_gender,
-                a.experience_years,
-                a.applicant_age,
-                a.short_description,
-                a.status,
-                a.applied_at,
-                s.service_id,
-                s.service_type,
-                s.pet_type,
-                s.location,
-                s.service_date,
-                o.username AS owner_username,
-                sit.username AS sitter_username,
-                review.rating AS service_rating
-            FROM applications a
-            INNER JOIN services s ON s.service_id = a.service_id
-            INNER JOIN users o ON o.user_id = s.owner_id
-            INNER JOIN users sit ON sit.user_id = a.sitter_id
-            LEFT JOIN reviews review ON review.service_id = a.service_id
-                AND review.sitter_id = a.sitter_id
-            ORDER BY a.application_id DESC
-            """
-        ).fetchall()
-        out = []
-        for r in rows:
-            desc = (r["short_description"] or "").strip()
-            st_label = _admin_application_status_label(r["status"])
-            title = f"{r['pet_type']} · {r['service_type']}"
-            applicant_nm = (r["applicant_name"] or "").strip()
-            sitter_acct = (r["sitter_username"] or "").strip()
-            try:
-                app_age = (
-                    int(r["applicant_age"]) if r["applicant_age"] is not None else None
-                )
-            except (TypeError, ValueError):
-                app_age = None
-            applied = r["applied_at"]
-            date_display = (
-                _format_activity_timestamp(applied)
-                if applied
-                else _format_service_date(r["service_date"])
-            )
-            owner_nm = r["owner_username"] or "—"
-            sitter_nm = applicant_nm or sitter_acct or "—"
-            stype = r["service_type"] or "—"
-            out.append(
-                {
-                    "applicationId": int(r["application_id"]),
-                    "id": str(r["application_id"]),
-                    "serviceTitle": title,
-                    "ownerName": owner_nm,
-                    "sitterName": sitter_nm,
-                    "serviceType": stype,
-                    "date": date_display,
-                    "status": st_label,
-                    "message": desc or "No message provided.",
-                    "rating": r["service_rating"],
-                    "applicantPhone": (r["applicant_phone"] or "").strip(),
-                    "applicantAge": app_age,
-                    "sitterAccountName": sitter_acct or "—",
-                    "location": r["location"] or "—",
-                    "searchBlob": _admin_user_search_blob(
-                        svc=title,
-                        owner=owner_nm,
-                        sitter=sitter_nm,
-                        stype=stype,
-                        status=st_label,
-                        msg=desc,
-                    ),
-                }
-            )
-        return out
-    finally:
-        conn.close()
-
-
-def get_admin_applications_context():
-    return {"admin_applications_rows": fetch_admin_applications_rows()}
-
-
-def _admin_current_month_key():
-    now = datetime.now()
-    return f"{now.year:04d}-{now.month:02d}"
-
-
-def _admin_month_key_range(start_ym, end_ym):
-    start = datetime.strptime(start_ym + "-01", "%Y-%m-%d")
-    end = datetime.strptime(end_ym + "-01", "%Y-%m-%d")
-    if start > end:
-        start, end = end, start
-
-    out = []
-    y, m = start.year, start.month
-    end_y, end_m = end.year, end.month
-    while (y, m) <= (end_y, end_m):
-        out.append(f"{y:04d}-{m:02d}")
-        m += 1
-        if m == 13:
-            m = 1
-            y += 1
-    return out
-
-
-def _admin_month_label(ym_key):
-    return datetime.strptime(ym_key + "-01", "%Y-%m-%d").strftime("%b %Y")
-
-
-def fetch_admin_analytics_payload():
-    """Aggregates for admin analytics (SQLite)"""
-    conn = get_db()
-    try:
-        total_services = int(
-            conn.execute("SELECT COUNT(*) AS c FROM services").fetchone()["c"]
-        )
-        total_apps = int(
-            conn.execute("SELECT COUNT(*) AS c FROM applications").fetchone()["c"]
-        )
-        total_reviews = int(
-            conn.execute("SELECT COUNT(*) AS c FROM reviews").fetchone()["c"]
-        )
-
-        registrations = {}
-        for row in conn.execute(
-            """
-            SELECT strftime('%Y-%m', created_at, '+8 hours') AS ym, COUNT(*) AS c
-            FROM users
-            WHERE email_verified = 1 AND role IN ('owner', 'sitter') AND created_at IS NOT NULL
-            GROUP BY ym
-            """
-        ):
-            if row["ym"]:
-                registrations[row["ym"]] = int(row["c"])
-
-        current_ym = _admin_current_month_key()
-        active_months = sorted(registrations)
-        start_ym = active_months[0] if active_months else current_ym
-        keys = _admin_month_key_range(start_ym, current_ym)
-        monthly_registrations = [
-            {
-                "ym": ym,
-                "label": _admin_month_label(ym),
-                "users": registrations.get(ym, 0),
-            }
-            for ym in keys
-        ]
-
-        sitter_rows = conn.execute(
-            """
-            SELECT u.username AS un, u.user_id,
-                   AVG(r.rating) AS avg_r, COUNT(*) AS n
-            FROM reviews r
-            INNER JOIN users u ON u.user_id = r.sitter_id
-            WHERE u.role = 'sitter'
-            GROUP BY r.sitter_id
-            ORDER BY avg_r DESC, n DESC, u.username COLLATE NOCASE, u.user_id
-            """
-        ).fetchall()
-
-        top_sitters = []
-        attention_sitters = []
-        previous_score = None
-        rank = 0
-        for position, row in enumerate(sitter_rows, start=1):
-            score = (float(row["avg_r"]), int(row["n"]))
-            # Competition ranking: 1, 1, 3; equal scores share their place.
-            if score != previous_score:
-                rank = position
-            previous_score = score
-            sitter = {
-                "username": row["un"],
-                "avgRating": round(score[0], 2),
-                "reviewCount": score[1],
-                "rank": rank,
-            }
-            if rank <= 3:
-                top_sitters.append(sitter)
-            if score[0] < 3:
-                attention_sitters.append(sitter)
-        attention_sitters.sort(key=lambda sitter: sitter["avgRating"])
-
-        popular_services = [
-            {"serviceType": label, "count": count}
-            for label, count in _admin_completed_job_counts(conn).items()
-        ]
-
-        popular_name = "—"
-        if popular_services and popular_services[0]["count"] > 0:
-            popular_name = popular_services[0]["serviceType"]
-
-        payload = {
-            "totalServices": total_services,
-            "totalApplications": total_apps,
-            "totalReviews": total_reviews,
-            "popularServiceName": popular_name,
-            "monthlyRegistrations": monthly_registrations,
-            "topSitters": top_sitters,
-            "attentionSitters": attention_sitters,
-            "popularServices": popular_services,
-        }
-        return payload
-    finally:
-        conn.close()
-
-
-def get_admin_analytics_context():
-    return {"admin_analytics_payload": fetch_admin_analytics_payload()}
-
-
+# region 07. Home, login and logout
 @app.route("/")
 def index():
     role = session.get("role")
@@ -2488,7 +829,10 @@ def logout():
     session.clear()
     return redirect(url_for("index"))
 
+# endregion
 
+
+# region 08. User registration
 def _signup_form_state(
     email="",
     username="",
@@ -2664,6 +1008,204 @@ def signup():
 
     # GET request: show the blank signup form.
     return render_template("signup.html", **_signup_form_state())
+
+# endregion
+
+
+# region 09. Email OTP settings, delivery, verification and resend
+OTP_LENGTH = 6
+OTP_EXPIRY_MINUTES = 10
+OTP_RESEND_SECONDS = 60
+MAIL_SERVER = os.environ.get("MAIL_SERVER", "smtp.gmail.com").strip()
+MAIL_PORT = int(os.environ.get("MAIL_PORT", "587") or "587")
+MAIL_USE_TLS = os.environ.get("MAIL_USE_TLS", "1").strip().lower() not in (
+    "0",
+    "false",
+    "no",
+)
+
+# Gmail also supports implicit TLS on port 465 (use when 587 is blocked or STARTTLS fails).
+MAIL_USE_SSL = os.environ.get("MAIL_USE_SSL", "0").strip().lower() in (
+    "1",
+    "true",
+    "yes",
+)
+
+
+def _mail_credentials():
+    """Load SMTP login from env; tolerate BOM, surrounding quotes, spaces in app passwords."""
+    raw_u = (os.environ.get("MAIL_USERNAME") or "").strip().lstrip("\ufeff")
+    raw_p = (os.environ.get("MAIL_PASSWORD") or "").strip().lstrip("\ufeff")
+    if (raw_p.startswith('"') and raw_p.endswith('"')) or (
+        raw_p.startswith("'") and raw_p.endswith("'")
+    ):
+        raw_p = raw_p[1:-1]
+    password = raw_p.replace(" ", "")
+    return raw_u, password
+
+
+def _generate_otp_code():
+    return f"{secrets.randbelow(10**OTP_LENGTH):0{OTP_LENGTH}d}"
+
+
+def _utc_naive_iso(dt):
+    return dt.replace(tzinfo=None).isoformat(timespec="seconds")
+
+
+def _parse_utc_naive_iso(s):
+    if not s:
+        return None
+    try:
+        return datetime.fromisoformat(s)
+    except ValueError:
+        return None
+
+
+def mask_email_for_display(email):
+    if not email or "@" not in email:
+        return email or ""
+    local, domain = email.split("@", 1)
+    if len(local) <= 1:
+        return f"*@{domain}"
+    return f"{local[0]}***@{domain}"
+
+
+def _smtp_auth_failed_help():
+    return (
+        "Gmail: enable 2-Step Verification, create an App Password (Google Account → Security), "
+        "and put that 16-character password in MAIL_PASSWORD (not your normal Gmail password). "
+        "MAIL_USERNAME must be your full Gmail address. "
+        "If it still fails, try MAIL_USE_SSL=1, MAIL_PORT=465, or check a VPN/firewall blocking SMTP."
+    )
+
+
+def send_otp_email(to_address, otp_code, purpose):
+    """
+    Send a 6-digit OTP via SMTP. purpose: 'signup' | 'password_reset'.
+    Returns (success: bool, error_message: str).
+    """
+    from_addr, password = _mail_credentials()
+    if not from_addr or not password:
+        return (
+            False,
+            "Email could not be sent: set MAIL_USERNAME and MAIL_PASSWORD in .env.",
+        )
+
+    if purpose == "password_reset":
+        subject = "Your Paw Hub password reset code"
+        body_text = (
+            f"Your password reset code is: {otp_code}\n\n"
+            f"This code expires in {OTP_EXPIRY_MINUTES} minutes.\n"
+            "If you did not request a password reset, you can ignore this email.\n"
+        )
+    else:
+        subject = "Your Paw Hub verification code"
+        body_text = (
+            f"Your Paw Hub verification code is: {otp_code}\n\n"
+            f"This code expires in {OTP_EXPIRY_MINUTES} minutes.\n"
+            "If you did not create an account, you can ignore this email.\n"
+        )
+    msg = EmailMessage()
+    msg["Subject"] = subject
+    msg["From"] = formataddr(("Paw Hub", from_addr))
+    msg["To"] = to_address
+    msg.set_content(body_text)
+
+    def _send_with(smtp_factory, use_starttls):
+        with smtp_factory() as smtp:
+            if use_starttls:
+                smtp.starttls()
+            smtp.login(from_addr, password)
+            smtp.send_message(msg)
+
+    try:
+        if MAIL_USE_SSL:
+            _send_with(
+                lambda: smtplib.SMTP_SSL(MAIL_SERVER, MAIL_PORT, timeout=30),
+                False,
+            )
+        elif MAIL_USE_TLS:
+            _send_with(
+                lambda: smtplib.SMTP(MAIL_SERVER, MAIL_PORT, timeout=30),
+                True,
+            )
+        else:
+            _send_with(
+                lambda: smtplib.SMTP_SSL(MAIL_SERVER, MAIL_PORT, timeout=30),
+                False,
+            )
+    except smtplib.SMTPAuthenticationError as e:
+        extra = ""
+        if getattr(e, "smtp_code", None) is not None:
+            err_b = e.smtp_error
+            if isinstance(err_b, bytes):
+                err_b = err_b.decode("utf-8", errors="replace")
+            extra = f" [{e.smtp_code} {err_b}]"
+        return (
+            False,
+            "SMTP login was rejected (wrong username/password or account security settings)."
+            + extra
+            + " "
+            + _smtp_auth_failed_help(),
+        )
+    except OSError as e:
+        return (
+            False,
+            f"Email could not be sent ({e.__class__.__name__}). Check MAIL_* and network.",
+        )
+    except smtplib.SMTPException as e:
+        return False, f"Email could not be sent: {e}"
+
+    return True, ""
+
+
+def send_verification_otp_email(to_address, otp_code):
+    """Signup / email verification OTP (wrapper)."""
+    return send_otp_email(to_address, otp_code, "signup")
+
+
+def assign_and_email_otp(conn, user_id, email):
+    """
+    Generates a one-time password (OTP) for email verification and emails it to the user.
+
+    HOW IT WORKS (step by step):
+      1. Generate a random 6-digit OTP code.
+      2. Try to send it to the user's email first.
+         (If email fails, we stop here — no half-finished record is saved.)
+      3. Hash the OTP (so we never store the plain code in the database, only a scrambled version).
+      4. Save the hash + expiry time into the users table.
+
+    Returns (True, "") on success, or (False, error_message) if the email could not be sent.
+    """
+    otp = _generate_otp_code()  # e.g. "483920" — a random 6-digit string
+
+    # Try sending the OTP email first. If this fails, we return immediately without saving anything.
+    ok, err = send_otp_email(email, otp, "signup")
+    if not ok:
+        return ok, err  # Email failed — tell the caller what went wrong
+
+    # Hash the OTP before saving it.
+    # "Hashing" converts the code into a scrambled string (e.g. "pbkdf2:sha256:...").
+    # This means even if someone reads the database, they cannot see the original OTP.
+    otp_hash = generate_password_hash(otp)
+
+    now = datetime.now(timezone.utc)
+    expires = now + timedelta(
+        minutes=OTP_EXPIRY_MINUTES
+    )  # OTP is only valid for a limited time
+    sent_iso = _utc_naive_iso(now)
+    exp_iso = _utc_naive_iso(expires)
+
+    # Save the hashed OTP, its expiry time, and the send time into the database.
+    conn.execute(
+        """
+        UPDATE users
+        SET otp_code_hash = ?, otp_expires_at = ?, otp_last_sent_at = ?
+        WHERE user_id = ?
+        """,
+        (otp_hash, exp_iso, sent_iso, user_id),
+    )
+    return True, ""
 
 
 def _verify_page_context(user_row, resend_seconds_left=0):
@@ -2845,6 +1387,52 @@ def verify_email_resend():
 
     flash("A new verification code has been sent to your email.", "success")
     return redirect(url_for("verify_email"))
+
+# endregion
+
+
+# region 10. Password reset and reset OTP
+def assign_password_reset_otp(conn, user_id, email):
+    """
+    Generates and emails an OTP specifically for the "Forgot Password" reset flow.
+
+    This is separate from the signup email-verification OTP — it uses different
+    database columns (pwd_reset_otp_*) so the two flows never interfere with each other.
+
+    HOW IT WORKS:
+      1. Generate a random 6-digit OTP.
+      2. Send the OTP to the user's email (abort if sending fails).
+      3. Hash the OTP and save it with an expiry time in the database.
+
+    Returns (True, "") on success, or (False, error_message) on failure.
+    """
+    otp = _generate_otp_code()  # Random 6-digit code, e.g. "719023"
+
+    # Send the reset-password email first. If it fails, don't save anything.
+    ok, err = send_otp_email(email, otp, "password_reset")
+    if not ok:
+        return ok, err
+
+    # Hash the OTP before storing — we never save the plain code in the database.
+    otp_hash = generate_password_hash(otp)
+
+    now = datetime.now(timezone.utc)
+    expires = now + timedelta(
+        minutes=OTP_EXPIRY_MINUTES
+    )  # Code expires after a few minutes
+    sent_iso = _utc_naive_iso(now)
+    exp_iso = _utc_naive_iso(expires)
+
+    # Store the hashed OTP and timing info in the password-reset columns of the users table.
+    conn.execute(
+        """
+        UPDATE users
+        SET pwd_reset_otp_hash = ?, pwd_reset_otp_expires_at = ?, pwd_reset_otp_sent_at = ?
+        WHERE user_id = ?
+        """,
+        (otp_hash, exp_iso, sent_iso, user_id),
+    )
+    return True, ""
 
 
 @app.route("/forgot-password", methods=["GET", "POST"])
@@ -3156,6 +1744,249 @@ def forgot_password_new():
     # GET request: show the new password form.
     return render_template("forgot_password_new.html")
 
+# endregion
+
+
+# region 11. Shared service formatting and booking validation
+# Duration option values: shared by create-service validation, end-of-slot reminders, and DB rows.
+# Keep in sync with templates/create_service.html (name="duration" options).
+SERVICE_DURATION_TO_TIMEDELTA = {
+    "30 Minutes": timedelta(minutes=30),
+    "1 Hour": timedelta(hours=1),
+    "2 Hours": timedelta(hours=2),
+    "4 Hours": timedelta(hours=4),
+    "8 Hours": timedelta(hours=8),
+    "1 Day": timedelta(days=1),
+    "2 Days": timedelta(days=2),
+    "3 Days": timedelta(days=3),
+    "1 Week": timedelta(weeks=1),
+}
+
+
+def _service_duration_to_timedelta(duration):
+    """Resolve a stored duration label to timedelta; None if missing or unknown."""
+    d = (duration or "").strip()
+    return SERVICE_DURATION_TO_TIMEDELTA.get(d)
+
+
+def _format_service_date(iso_date):
+    if not iso_date:
+        return "—"
+    try:
+        return datetime.strptime(str(iso_date)[:10], "%Y-%m-%d").strftime("%d %B %Y")
+    except (ValueError, TypeError):
+        return str(iso_date)
+
+
+def _parse_service_start(service_date, service_time):
+    """
+    Build a datetime from DB service_date/service_time.
+    Accepts common time shapes used in this project (HH:MM, HH:MM:SS, 12-hour AM/PM).
+    Returns None when parsing fails.
+    """
+    d = (str(service_date or "")[:10]).strip()
+    t = str(service_time or "").strip()
+    t_norm = " ".join(t.split())
+    if not d:
+        return None
+    if not t_norm:
+        t_norm = "00:00"
+    for fmt in (
+        "%Y-%m-%d %H:%M:%S",
+        "%Y-%m-%d %H:%M",
+        "%Y-%m-%d %H",
+        "%Y-%m-%d %I:%M %p",
+        "%Y-%m-%d %I:%M%p",
+        "%Y-%m-%d %I %p",
+        "%Y-%m-%d %I%p",
+    ):
+        try:
+            return datetime.strptime(f"{d} {t_norm}", fmt)
+        except ValueError:
+            continue
+    return None
+
+
+def _sitter_booking_time_error(
+    conn, sitter_id, service, service_id, *, include_pending=False
+):
+    """Check assignments and, when applying, pending applications; allow adjacent slots."""
+    start = _parse_service_start(service["service_date"], service["service_time"])
+    duration = _service_duration_to_timedelta(service["duration"])
+    if not start or not duration:
+        return "This service has invalid booking times. Please contact the owner."
+    end = start + duration
+    bookings = conn.execute(
+        """
+        SELECT service_date, service_time, duration FROM services
+        WHERE approved_sitter_id = ? AND service_id != ?
+          AND lower(status) IN ('approved', 'ongoing')
+        """,
+        (sitter_id, service_id),
+    ).fetchall()
+    pending_bookings = []
+    if include_pending:
+        pending_bookings = conn.execute(
+            """
+            SELECT s.service_date, s.service_time, s.duration
+            FROM services s
+            JOIN applications a ON a.service_id = s.service_id
+            WHERE a.sitter_id = ? AND s.service_id != ?
+              AND lower(a.status) = 'pending' AND lower(s.status) = 'pending'
+            """,
+            (sitter_id, service_id),
+        ).fetchall()
+    for booking in bookings + pending_bookings:
+        booked_start = _parse_service_start(
+            booking["service_date"], booking["service_time"]
+        )
+        booked_duration = _service_duration_to_timedelta(booking["duration"])
+        if not booked_start or not booked_duration:
+            return "An existing booking has invalid times. Please resolve it before booking another service."
+        if start < booked_start + booked_duration and booked_start < end:
+            if include_pending:
+                return "Time conflict: this service overlaps with an existing booking or pending application. You cannot apply for this service."
+            return "Time conflict: this service overlaps with an existing confirmed booking. You cannot apply for this service."
+    return None
+
+
+def _format_service_time(service_time):
+    if not service_time:
+        return "—"
+    t = str(service_time).strip()
+    t_norm = " ".join(t.split())
+    for fmt in ("%H:%M:%S", "%H:%M", "%H", "%I:%M %p", "%I:%M%p", "%I %p", "%I%p"):
+        try:
+            return datetime.strptime(t_norm, fmt).strftime("%I:%M %p").lstrip("0")
+        except ValueError:
+            continue
+    return t_norm
+
+
+def _is_service_in_past(row):
+    dt = _parse_service_start(row["service_date"], row["service_time"])
+    if not dt:
+        return False
+    now_kl = datetime.now(KL_TZ).replace(tzinfo=None)
+    return dt < now_kl
+
+
+def _format_posted_at(val):
+    """When the listing was created (services.created_at), for sitter cards."""
+    if not val:
+        return "—"
+    s = str(val).strip().replace("T", " ")
+    try:
+        if len(s) >= 19:
+            dt = datetime.strptime(s[:19], "%Y-%m-%d %H:%M:%S")
+        elif len(s) >= 16:
+            dt = datetime.strptime(s[:16], "%Y-%m-%d %H:%M")
+        else:
+            dt = datetime.strptime(s[:10], "%Y-%m-%d")
+        # SQLite CURRENT_TIMESTAMP is UTC; convert display to Malaysia time.
+        dt_kl = dt.replace(tzinfo=timezone.utc).astimezone(KL_TZ)
+        return dt_kl.strftime("%d %b %Y, %I:%M %p")
+    except (ValueError, TypeError):
+        return s[:19] if len(s) > 10 else "—"
+
+
+def _utc_ts_bundle_for_display(val):
+    """DB timestamps stored as UTC: ISO Z for clients + Kuala Lumpur label for tooltips."""
+    if val is None:
+        return {"iso": "", "labelKl": ""}
+    s = str(val).strip().replace("T", " ")
+    if not s:
+        return {"iso": "", "labelKl": ""}
+    dt_utc = None
+    try:
+        if len(s) >= 19:
+            dt_utc = datetime.strptime(s[:19], "%Y-%m-%d %H:%M:%S").replace(
+                tzinfo=timezone.utc
+            )
+        elif len(s) >= 16:
+            dtp = datetime.strptime(s[:16], "%Y-%m-%d %H:%M")
+            dt_utc = dtp.replace(tzinfo=timezone.utc)
+        elif len(s) >= 10:
+            dtp = datetime.strptime(s[:10], "%Y-%m-%d")
+            dt_utc = dtp.replace(tzinfo=timezone.utc)
+        else:
+            return {"iso": "", "labelKl": s[:32]}
+    except ValueError:
+        return {"iso": "", "labelKl": s[:19] if len(s) > 10 else s}
+    iso = dt_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
+    label_kl = dt_utc.astimezone(KL_TZ).strftime("%d %b %Y, %I:%M %p")
+    return {"iso": iso, "labelKl": label_kl}
+
+
+def _salary_display(val):
+    if val is None:
+        return "—"
+    v = float(val)
+    if abs(v - round(v)) < 0.001:
+        return f"RM {int(round(v))}"
+    return f"RM {v:.2f}"
+
+
+def _word_count(text):
+    if not text:
+        return 0
+    return len([w for w in str(text).split() if w])
+
+
+def _service_row_to_card(row):
+    return {
+        "id": row["service_id"],
+        "serviceType": row["service_type"],
+        "petType": row["pet_type"],
+        "pets": row["number_of_pets"],
+        "date": _format_service_date(row["service_date"]),
+        "time": _format_service_time(row["service_time"]),
+        "location": row["location"],
+        "salary": _salary_display(row["salary"]),
+        "description": (row["description"] or "").strip(),
+        "sitterApplied": row["approved_sitter_id"] is not None,
+        "postedAt": _format_posted_at(row["created_at"]),
+    }
+
+
+def _status_title(st):
+    s = (st or "").lower()
+    return s.capitalize() if s else "Pending"
+
+# endregion
+
+
+# region 12. Owner services, completion and reviews
+def fetch_owner_service_partition(owner_id):
+    """Owner My Services: pending listings, active jobs (approved/ongoing), and completed."""
+    if not owner_id:
+        return {"latest": [], "upcoming": [], "completed": []}
+    conn = get_db()
+    try:
+        rows = conn.execute(
+            """
+            SELECT * FROM services
+            WHERE owner_id = ?
+            ORDER BY service_id DESC
+            """,
+            (owner_id,),
+        ).fetchall()
+        latest, upcoming, completed = [], [], []
+        for r in rows:
+            card = _service_row_to_card(r)
+            st = (r["status"] or "").lower()
+            if st == "pending":
+                if not _is_service_in_past(r):
+                    latest.append(card)
+            elif st in ("approved", "ongoing"):
+                # Keep assigned jobs visible in Upcoming until owner marks complete.
+                upcoming.append(card)
+            elif st == "completed":
+                completed.append(card)
+        return {"latest": latest, "upcoming": upcoming, "completed": completed}
+    finally:
+        conn.close()
+
 
 @app.route("/owner/services")
 def owner_services():
@@ -3454,6 +2285,158 @@ def create_service():
 
     return render_template("create_service.html")
 
+# endregion
+
+
+# region 13. Owner applications, approval and rejection
+def _fetch_sitter_reputation_bundle(conn, sitter_id):
+    """Average rating, count, and up to 3 most recent review snippets for a sitter."""
+    agg = conn.execute(
+        """
+        SELECT AVG(rating) AS avg_r, COUNT(*) AS c
+        FROM reviews
+        WHERE sitter_id = ?
+        """,
+        (sitter_id,),
+    ).fetchone()
+    cnt = int(agg["c"] or 0)
+    avg = None
+    if cnt > 0 and agg["avg_r"] is not None:
+        avg = round(float(agg["avg_r"]), 1)
+    rev_rows = conn.execute(
+        """
+        SELECT rating, review_comment, created_at
+        FROM reviews
+        WHERE sitter_id = ?
+        ORDER BY datetime(created_at) DESC
+        LIMIT 3
+        """,
+        (sitter_id,),
+    ).fetchall()
+    past = []
+    for rr in rev_rows:
+        ts = _utc_ts_bundle_for_display(rr["created_at"])
+        past.append(
+            {
+                "rating": int(rr["rating"]),
+                "comment": (rr["review_comment"] or "").strip(),
+                "createdAtIso": ts["iso"],
+                "createdAtLabelKl": ts["labelKl"],
+            }
+        )
+    return {"avgRating": avg, "reviewCount": cnt, "pastReviews": past}
+
+
+def fetch_owner_applications_payload(owner_id):
+    if not owner_id:
+        return []
+    conn = get_db()
+    try:
+        rows = conn.execute(
+            """
+            SELECT a.application_id, a.service_id AS job_service_id, a.sitter_id,
+                   a.applicant_name, a.applicant_phone,
+                   a.applicant_gender, a.experience_years, a.applicant_age,
+                   a.short_description, a.status, s.service_type, s.pet_type, s.number_of_pets,
+                   s.status AS service_status,
+                   u.email AS sitter_email,
+                   u.avatar_filename AS sitter_avatar_filename
+            FROM applications a
+            INNER JOIN services s ON s.service_id = a.service_id
+            INNER JOIN users u ON u.user_id = a.sitter_id
+            WHERE s.owner_id = ?
+            ORDER BY a.application_id DESC
+            """,
+            (owner_id,),
+        ).fetchall()
+        sitter_ids = {int(r["sitter_id"]) for r in rows}
+        rep_map = {
+            sid: _fetch_sitter_reputation_bundle(conn, sid) for sid in sitter_ids
+        }
+        out = []
+        for r in rows:
+            ey = r["experience_years"]
+            exp = f"{int(ey)} years" if ey is not None else "—"
+            sitter_user_id = int(r["sitter_id"])
+            rep = rep_map.get(sitter_user_id) or {
+                "avgRating": None,
+                "reviewCount": 0,
+                "pastReviews": [],
+            }
+            svc_st = (r["service_status"] or "").lower()
+            app_raw = (r["status"] or "").lower()
+            job_id = int(r["job_service_id"])
+
+            review_eligible = False
+            has_review = False
+            my_rating = None
+            my_comment = ""
+            my_ts = {"iso": "", "labelKl": ""}
+            if app_raw == "approved" and svc_st == "completed":
+                svc_row = conn.execute(
+                    """
+                    SELECT approved_sitter_id FROM services
+                    WHERE service_id = ? AND owner_id = ?
+                    """,
+                    (job_id, owner_id),
+                ).fetchone()
+                if svc_row and svc_row["approved_sitter_id"]:
+                    review_eligible = True
+                    rev = conn.execute(
+                        """
+                        SELECT rating, review_comment, created_at
+                        FROM reviews
+                        WHERE service_id = ?
+                        """,
+                        (job_id,),
+                    ).fetchone()
+                    if rev:
+                        has_review = True
+                        my_rating = int(rev["rating"])
+                        my_comment = (rev["review_comment"] or "").strip()
+                        my_ts = _utc_ts_bundle_for_display(rev["created_at"])
+
+            age_val = r["applicant_age"]
+            try:
+                age_disp = str(int(age_val)) if age_val is not None else "—"
+            except (TypeError, ValueError):
+                age_disp = "—"
+
+            rec = {
+                "applicationId": r["application_id"],
+                "serviceId": job_id,
+                "serviceStatus": svc_st,
+                "sitterId": sitter_user_id,
+                "name": r["applicant_name"],
+                "gender": r["applicant_gender"] or "—",
+                "age": age_disp,
+                "experience": exp,
+                "avgRating": rep["avgRating"],
+                "reviewCount": rep["reviewCount"],
+                "pastReviews": rep["pastReviews"],
+                "serviceType": r["service_type"],
+                "petType": r["pet_type"] or "",
+                "pets": int(r["number_of_pets"] or 0) or 1,
+                "status": _status_title(r["status"]),
+                "description": (r["short_description"] or "").strip(),
+                # Privacy: owner can view sitter phone only after this application is approved.
+                "phone": (r["applicant_phone"] or "") if app_raw == "approved" else "",
+                "phoneLocked": app_raw != "approved",
+                "email": (r["sitter_email"] or "").strip(),
+                "avatarUrl": _avatar_url_for_storage(r["sitter_avatar_filename"]),
+                "reviewEligible": review_eligible,
+                "hasReview": has_review,
+            }
+            if has_review:
+                rec["myReviewRating"] = my_rating
+                rec["myReviewComment"] = my_comment
+                rec["myReviewAtIso"] = my_ts["iso"]
+                rec["myReviewAtLabelKl"] = my_ts["labelKl"]
+            out.append(rec)
+        return out
+    finally:
+        conn.close()
+
 
 @app.route("/owner/applications")
 def owner_applications():
@@ -3585,10 +2568,295 @@ def owner_application_reject(aid):
         )
     return redirect(url_for("owner_applications"))
 
+# endregion
+
+
+# region 14. Admin dashboard and activity data
+ADMIN_SERVICE_TYPE_ORDER = (
+    "Pet Sitting",
+    "Pet Day Care",
+    "Pet Taxi",
+    "Pet Training",
+    "Dog Walking",
+)
+
+
+def _joined_days_since_registration(created_at_raw):
+    """Calendar days on Paw Hub, inclusive of signup day (minimum 1)."""
+    if created_at_raw is None:
+        return 1
+    s = str(created_at_raw).strip()
+    if not s:
+        return 1
+    try:
+        if "T" in s:
+            d = datetime.fromisoformat(s.replace("Z", "+00:00")).date()
+        else:
+            d = datetime.strptime(s[:10], "%Y-%m-%d").date()
+    except ValueError:
+        return 1
+    today = datetime.now(timezone.utc).date()
+    return max(1, (today - d).days + 1)
+
+
+def _format_activity_timestamp(ts):
+    if ts is None:
+        return ""
+    s = str(ts).strip()
+    if not s:
+        return ""
+    try:
+        head = s[:19]
+        dt_utc = datetime.strptime(head, "%Y-%m-%d %H:%M:%S").replace(
+            tzinfo=timezone.utc
+        )
+        dt_kl = dt_utc.astimezone(KL_TZ)
+        return dt_kl.strftime("%d %b %Y, %I:%M %p")
+    except ValueError:
+        return s
+
+
+def _admin_completed_job_counts(conn):
+    """Completed jobs by service type, highest count first."""
+    rows = conn.execute(
+        """
+        SELECT service_type AS st, COUNT(*) AS c
+        FROM services
+        WHERE lower(status) = 'completed'
+        GROUP BY service_type
+        ORDER BY c DESC
+        """
+    ).fetchall()
+    counts = {row["st"]: int(row["c"]) for row in rows}
+    for label in ADMIN_SERVICE_TYPE_ORDER:
+        counts.setdefault(label, 0)
+    return counts
+
+
+def fetch_admin_dashboard_payload():
+    """Aggregates for admin dashboard (SQLite)."""
+    conn = get_db()
+    try:
+        # "Users" for admin stats = owners + sitters only (excludes admin accounts)
+        total_users = int(
+            conn.execute(
+                "SELECT COUNT(*) AS c FROM users WHERE email_verified = 1 AND lower(role) IN ('owner', 'sitter')"
+            ).fetchone()["c"]
+        )
+
+        total_owners = int(
+            conn.execute(
+                "SELECT COUNT(*) AS c FROM users WHERE email_verified = 1 AND lower(role) = 'owner'"
+            ).fetchone()["c"]
+        )
+        total_sitters = int(
+            conn.execute(
+                "SELECT COUNT(*) AS c FROM users WHERE email_verified = 1 AND lower(role) = 'sitter'"
+            ).fetchone()["c"]
+        )
+
+        counts_by_type = _admin_completed_job_counts(conn)
+        service_types = [
+            {"label": label, "value": counts_by_type[label]}
+            for label in dict.fromkeys((*ADMIN_SERVICE_TYPE_ORDER, *counts_by_type))
+        ]
+
+        activity_rows = conn.execute(
+            """
+            SELECT username, role, created_at, user_id
+            FROM users
+            WHERE email_verified = 1 AND created_at IS NOT NULL
+            ORDER BY datetime(created_at) DESC, user_id DESC
+            LIMIT 3
+            """
+        ).fetchall()
+
+        recent_activity = []
+        today_kl = datetime.now(KL_TZ).date()
+        for r in activity_rows:
+            uname = (r["username"] or "").strip() or "A new user"
+            ts_raw = str(r["created_at"] or "").strip()
+            joined_when = "recently"
+            try:
+                dt_utc = datetime.strptime(ts_raw[:19], "%Y-%m-%d %H:%M:%S").replace(
+                    tzinfo=timezone.utc
+                )
+                dt_kl = dt_utc.astimezone(KL_TZ)
+                joined_when = (
+                    "today"
+                    if dt_kl.date() == today_kl
+                    else dt_kl.strftime("on %d %b %Y")
+                )
+            except ValueError:
+                pass
+
+            recent_activity.append(
+                {
+                    "summary": f"{uname} had joined Paw Hub {joined_when}.",
+                    "timeLabel": _format_activity_timestamp(r["created_at"]),
+                    "kind": "user",
+                }
+            )
+
+        return {
+            "totalUsers": total_users,
+            "totalOwners": total_owners,
+            "totalSitters": total_sitters,
+            "serviceTypes": service_types,
+            "recentActivity": recent_activity,
+        }
+    finally:
+        conn.close()
+
+
+def get_admin_dashboard_context():
+    return {
+        "admin_display_name": session.get("display_name") or "Admin",
+        "admin_dashboard_payload": fetch_admin_dashboard_payload(),
+    }
+
 
 @app.route("/admin/dashboard")
 def admin_dashboard():
     return render_template("admin_dashboard.html", **get_admin_dashboard_context())
+
+# endregion
+
+
+# region 15. Admin user management
+def _admin_user_search_blob(**parts):
+    chunks = []
+    for v in parts.values():
+        if v is None:
+            continue
+        s = str(v).strip()
+        if s and s != "—":
+            chunks.append(s)
+    return re.sub(r"\s+", " ", " ".join(chunks)).lower()
+
+
+def _admin_rating_star_glyphs(numeric):
+    if numeric is None:
+        return ""
+    try:
+        n = int(round(min(5, max(0, float(numeric)))))
+    except (TypeError, ValueError):
+        return ""
+    return "\u2605" * n + "\u2606" * (5 - n)
+
+
+def _admin_user_row_dict(row, review_avg, review_text, is_suspended, *, role_key):
+    g = row["gender"]
+    gender_display = g if g else "—"
+    avg = review_avg
+    rating_numeric = None
+    if avg is not None:
+        try:
+            rating_numeric = float(avg)
+        except (TypeError, ValueError):
+            rating_numeric = None
+    if rating_numeric is not None:
+        rating_label = f"{rating_numeric:.1f}"
+    else:
+        rating_label = "—"
+    rev = (review_text or "").strip() or "—"
+    role_label = "Pet Owner" if role_key == "owner" else "Pet Sitter"
+    return {
+        "userId": row["user_id"],
+        "username": row["username"],
+        "email": row["email"],
+        "phone": row["phone_number"],
+        "gender": gender_display,
+        "ratingLabel": rating_label,
+        "ratingNumeric": rating_numeric,
+        "starGlyphs": _admin_rating_star_glyphs(rating_numeric),
+        "reviewSummary": rev,
+        "isSuspended": bool(is_suspended),
+        "roleKey": role_key,
+        "roleLabel": role_label,
+        "searchBlob": _admin_user_search_blob(
+            username=row["username"],
+            email=row["email"],
+            phone=row["phone_number"],
+            gender=gender_display,
+            review=rev,
+            role=role_label,
+        ),
+    }
+
+
+def fetch_admin_users_lists():
+    """Pet owners and sitters (SQLite). Sitters include review aggregates; owners do not."""
+    conn = get_db()
+    try:
+        sitter_review = {}
+        for r in conn.execute(
+            """
+            SELECT sitter_id AS uid,
+                   AVG(rating) AS avg_r,
+                   GROUP_CONCAT(TRIM(COALESCE(review_comment, '')), char(10)) AS txt
+            FROM reviews
+            GROUP BY sitter_id
+            """
+        ):
+            uid = r["uid"]
+            parts = [p.strip() for p in (r["txt"] or "").split("\n") if p.strip()]
+            merged = " · ".join(parts) if parts else ""
+            sitter_review[uid] = {"avg": r["avg_r"], "text": merged}
+
+        pet_owners = []
+        for row in conn.execute(
+            """
+            SELECT user_id, username, email, phone_number, gender, role, is_suspended
+            FROM users
+            WHERE email_verified = 1 AND lower(role) = 'owner'
+            ORDER BY lower(username)
+            """
+        ):
+            pet_owners.append(
+                _admin_user_row_dict(
+                    row,
+                    None,
+                    None,
+                    row["is_suspended"],
+                    role_key="owner",
+                )
+            )
+
+        pet_sitters = []
+        for row in conn.execute(
+            """
+            SELECT user_id, username, email, phone_number, gender, role, is_suspended
+            FROM users
+            WHERE email_verified = 1 AND lower(role) = 'sitter'
+            ORDER BY lower(username)
+            """
+        ):
+            agg = sitter_review.get(row["user_id"], {})
+            pet_sitters.append(
+                _admin_user_row_dict(
+                    row,
+                    agg.get("avg"),
+                    agg.get("text"),
+                    row["is_suspended"],
+                    role_key="sitter",
+                )
+            )
+
+        return pet_owners, pet_sitters
+    finally:
+        conn.close()
+
+
+def get_admin_users_context():
+    owners, sitters = fetch_admin_users_lists()
+    rows = sorted(owners + sitters, key=lambda r: r["username"].lower())
+    return {
+        "admin_pet_owners": owners,
+        "admin_pet_sitters": sitters,
+        "admin_users_rows": rows,
+        "admin_users_count": len(rows),
+    }
 
 
 @app.route("/admin/users")
@@ -3653,6 +2921,108 @@ def admin_user_unsuspend(uid):
         conn.close()
     return redirect(url_for("admin_users"))
 
+# endregion
+
+
+# region 16. Admin applications
+def _admin_application_status_label(st):
+    s = (st or "").lower()
+    if s == "approved":
+        return "Approved"
+    if s == "rejected":
+        return "Rejected"
+    return "Pending"
+
+
+def fetch_admin_applications_rows():
+    """All applications with service and user names for the admin applications page (SQLite)."""
+    conn = get_db()
+    try:
+        rows = conn.execute(
+            """
+            SELECT
+                a.application_id,
+                a.applicant_name,
+                a.applicant_phone,
+                a.applicant_gender,
+                a.experience_years,
+                a.applicant_age,
+                a.short_description,
+                a.status,
+                a.applied_at,
+                s.service_id,
+                s.service_type,
+                s.pet_type,
+                s.location,
+                s.service_date,
+                o.username AS owner_username,
+                sit.username AS sitter_username,
+                review.rating AS service_rating
+            FROM applications a
+            INNER JOIN services s ON s.service_id = a.service_id
+            INNER JOIN users o ON o.user_id = s.owner_id
+            INNER JOIN users sit ON sit.user_id = a.sitter_id
+            LEFT JOIN reviews review ON review.service_id = a.service_id
+                AND review.sitter_id = a.sitter_id
+            ORDER BY a.application_id DESC
+            """
+        ).fetchall()
+        out = []
+        for r in rows:
+            desc = (r["short_description"] or "").strip()
+            st_label = _admin_application_status_label(r["status"])
+            title = f"{r['pet_type']} · {r['service_type']}"
+            applicant_nm = (r["applicant_name"] or "").strip()
+            sitter_acct = (r["sitter_username"] or "").strip()
+            try:
+                app_age = (
+                    int(r["applicant_age"]) if r["applicant_age"] is not None else None
+                )
+            except (TypeError, ValueError):
+                app_age = None
+            applied = r["applied_at"]
+            date_display = (
+                _format_activity_timestamp(applied)
+                if applied
+                else _format_service_date(r["service_date"])
+            )
+            owner_nm = r["owner_username"] or "—"
+            sitter_nm = applicant_nm or sitter_acct or "—"
+            stype = r["service_type"] or "—"
+            out.append(
+                {
+                    "applicationId": int(r["application_id"]),
+                    "id": str(r["application_id"]),
+                    "serviceTitle": title,
+                    "ownerName": owner_nm,
+                    "sitterName": sitter_nm,
+                    "serviceType": stype,
+                    "date": date_display,
+                    "status": st_label,
+                    "message": desc or "No message provided.",
+                    "rating": r["service_rating"],
+                    "applicantPhone": (r["applicant_phone"] or "").strip(),
+                    "applicantAge": app_age,
+                    "sitterAccountName": sitter_acct or "—",
+                    "location": r["location"] or "—",
+                    "searchBlob": _admin_user_search_blob(
+                        svc=title,
+                        owner=owner_nm,
+                        sitter=sitter_nm,
+                        stype=stype,
+                        status=st_label,
+                        msg=desc,
+                    ),
+                }
+            )
+        return out
+    finally:
+        conn.close()
+
+
+def get_admin_applications_context():
+    return {"admin_applications_rows": fetch_admin_applications_rows()}
+
 
 @app.route("/admin/applications")
 def admin_applications():
@@ -3678,15 +3048,373 @@ def admin_application_delete(aid):
         conn.close()
     return redirect(url_for("admin_applications"))
 
+# endregion
+
+
+# region 17. Admin analytics
+def _admin_current_month_key():
+    now = datetime.now()
+    return f"{now.year:04d}-{now.month:02d}"
+
+
+def _admin_month_key_range(start_ym, end_ym):
+    start = datetime.strptime(start_ym + "-01", "%Y-%m-%d")
+    end = datetime.strptime(end_ym + "-01", "%Y-%m-%d")
+    if start > end:
+        start, end = end, start
+
+    out = []
+    y, m = start.year, start.month
+    end_y, end_m = end.year, end.month
+    while (y, m) <= (end_y, end_m):
+        out.append(f"{y:04d}-{m:02d}")
+        m += 1
+        if m == 13:
+            m = 1
+            y += 1
+    return out
+
+
+def _admin_month_label(ym_key):
+    return datetime.strptime(ym_key + "-01", "%Y-%m-%d").strftime("%b %Y")
+
+
+def fetch_admin_analytics_payload():
+    """Aggregates for admin analytics (SQLite)"""
+    conn = get_db()
+    try:
+        total_services = int(
+            conn.execute("SELECT COUNT(*) AS c FROM services").fetchone()["c"]
+        )
+        total_apps = int(
+            conn.execute("SELECT COUNT(*) AS c FROM applications").fetchone()["c"]
+        )
+        total_reviews = int(
+            conn.execute("SELECT COUNT(*) AS c FROM reviews").fetchone()["c"]
+        )
+
+        registrations = {}
+        for row in conn.execute(
+            """
+            SELECT strftime('%Y-%m', created_at, '+8 hours') AS ym, COUNT(*) AS c
+            FROM users
+            WHERE email_verified = 1 AND role IN ('owner', 'sitter') AND created_at IS NOT NULL
+            GROUP BY ym
+            """
+        ):
+            if row["ym"]:
+                registrations[row["ym"]] = int(row["c"])
+
+        current_ym = _admin_current_month_key()
+        active_months = sorted(registrations)
+        start_ym = active_months[0] if active_months else current_ym
+        keys = _admin_month_key_range(start_ym, current_ym)
+        monthly_registrations = [
+            {
+                "ym": ym,
+                "label": _admin_month_label(ym),
+                "users": registrations.get(ym, 0),
+            }
+            for ym in keys
+        ]
+
+        sitter_rows = conn.execute(
+            """
+            SELECT u.username AS un, u.user_id,
+                   AVG(r.rating) AS avg_r, COUNT(*) AS n
+            FROM reviews r
+            INNER JOIN users u ON u.user_id = r.sitter_id
+            WHERE u.role = 'sitter'
+            GROUP BY r.sitter_id
+            ORDER BY avg_r DESC, n DESC, u.username COLLATE NOCASE, u.user_id
+            """
+        ).fetchall()
+
+        top_sitters = []
+        attention_sitters = []
+        previous_score = None
+        rank = 0
+        for position, row in enumerate(sitter_rows, start=1):
+            score = (float(row["avg_r"]), int(row["n"]))
+            # Competition ranking: 1, 1, 3; equal scores share their place.
+            if score != previous_score:
+                rank = position
+            previous_score = score
+            sitter = {
+                "username": row["un"],
+                "avgRating": round(score[0], 2),
+                "reviewCount": score[1],
+                "rank": rank,
+            }
+            if rank <= 3:
+                top_sitters.append(sitter)
+            if score[0] < 3:
+                attention_sitters.append(sitter)
+        attention_sitters.sort(key=lambda sitter: sitter["avgRating"])
+
+        popular_services = [
+            {"serviceType": label, "count": count}
+            for label, count in _admin_completed_job_counts(conn).items()
+        ]
+
+        popular_name = "—"
+        if popular_services and popular_services[0]["count"] > 0:
+            popular_name = popular_services[0]["serviceType"]
+
+        payload = {
+            "totalServices": total_services,
+            "totalApplications": total_apps,
+            "totalReviews": total_reviews,
+            "popularServiceName": popular_name,
+            "monthlyRegistrations": monthly_registrations,
+            "topSitters": top_sitters,
+            "attentionSitters": attention_sitters,
+            "popularServices": popular_services,
+        }
+        return payload
+    finally:
+        conn.close()
+
+
+def get_admin_analytics_context():
+    return {"admin_analytics_payload": fetch_admin_analytics_payload()}
+
 
 @app.route("/admin/analytics")
 def admin_analytics():
     return render_template("admin_analytics.html", **get_admin_analytics_context())
 
+# endregion
+
+
+# region 18. Sitter dashboard
+# Sitter dashboard: same five types (counts = completed jobs as assigned sitter).
+SITTER_DASHBOARD_SERVICE_TYPES = OWNER_DASHBOARD_SERVICE_TYPES
+
+
+def fetch_sitter_dashboard_stats(user_id):
+    """Counts from DB for the logged-in sitter (new users → zeros / empty)."""
+    if not user_id:
+        return {
+            "joinedServices": 0,
+            "myRating": None,
+            "applicationStatus": {"pending": 0, "approved": 0, "rejected": 0},
+            "serviceCategoriesJoined": [
+                {"label": t, "value": 0} for t in SITTER_DASHBOARD_SERVICE_TYPES
+            ],
+        }
+    conn = get_db()
+    try:
+        joined = conn.execute(
+            "SELECT COUNT(*) AS c FROM services WHERE approved_sitter_id = ?",
+            (user_id,),
+        ).fetchone()["c"]
+
+        avg_row = conn.execute(
+            "SELECT AVG(rating) AS avg_r FROM reviews WHERE sitter_id = ?",
+            (user_id,),
+        ).fetchone()["avg_r"]
+
+        app_status = {"pending": 0, "approved": 0, "rejected": 0}
+        for row in conn.execute(
+            """
+            SELECT status AS st, COUNT(*) AS c
+            FROM applications
+            WHERE sitter_id = ?
+            GROUP BY status
+            """,
+            (user_id,),
+        ):
+            key = (row["st"] or "").lower()
+            if key in app_status:
+                app_status[key] = int(row["c"])
+
+        counts_by_type = {}
+        for row in conn.execute(
+            """
+            SELECT s.service_type AS st, COUNT(*) AS c
+            FROM services s
+            WHERE s.approved_sitter_id = ? AND lower(s.status) = 'completed'
+            GROUP BY s.service_type
+            """,
+            (user_id,),
+        ):
+            counts_by_type[row["st"]] = int(row["c"])
+
+        categories = [
+            {"label": name, "value": counts_by_type.get(name, 0)}
+            for name in SITTER_DASHBOARD_SERVICE_TYPES
+        ]
+
+        my_rating = None
+        if avg_row is not None:
+            my_rating = round(float(avg_row), 1)
+
+        return {
+            "joinedServices": int(joined),
+            "myRating": my_rating,
+            "applicationStatus": app_status,
+            "serviceCategoriesJoined": categories,
+        }
+    finally:
+        conn.close()
+
+
+def fetch_sitter_daily_bookings(user_id, today):
+    return fetch_daily_bookings(user_id, today, role="sitter")
+
+
+def get_sitter_dashboard_context():
+    uid = session.get("user_id")
+    stats = fetch_sitter_dashboard_stats(uid)
+    today = datetime.now(KL_TZ).date()
+    return {
+        "sitter_display_name": session.get("display_name") or "Member",
+        "sitter_dashboard_payload": stats,
+        "booking_role": "sitter",
+        "daily_bookings": fetch_sitter_daily_bookings(uid, today),
+        "daily_booking_date": today.strftime("%A, %d %B %Y"),
+    }
+
 
 @app.route("/sitter")
 def sitter_dashboard():
     return render_template("sitter_dashboard.html", **get_sitter_dashboard_context())
+
+# endregion
+
+
+# region 19. Sitter service listings and applications
+def _service_row_to_card_for_sitter(row):
+    """Adds owner username; postedAt comes from _service_row_to_card (under status badge)."""
+    card = _service_row_to_card(row)
+    card["ownerName"] = (row["owner_name"] or "").strip() or "Owner"
+    return card
+
+
+def fetch_sitter_service_partition(sitter_id):
+    if not sitter_id:
+        return {"browse": [], "upcoming": [], "completed": []}
+    conn = get_db()
+    try:
+        pending_rows = conn.execute(
+            """
+            SELECT service_id FROM applications
+            WHERE sitter_id = ? AND lower(status) = 'pending'
+            """,
+            (sitter_id,),
+        ).fetchall()
+        pending_apply_ids = {int(r["service_id"]) for r in pending_rows}
+        rejected_rows = conn.execute(
+            """
+            SELECT service_id FROM applications
+            WHERE sitter_id = ? AND lower(status) = 'rejected'
+            """,
+            (sitter_id,),
+        ).fetchall()
+        rejected_apply_ids = {int(r["service_id"]) for r in rejected_rows}
+
+        browse_rows = conn.execute(
+            """
+            SELECT s.*, u.username AS owner_name
+            FROM services s
+            INNER JOIN users u ON u.user_id = s.owner_id
+            WHERE s.status = 'pending' AND s.owner_id != ?
+            ORDER BY s.service_id DESC
+            """,
+            (sitter_id,),
+        ).fetchall()
+        up_rows = conn.execute(
+            """
+            SELECT s.*, u.username AS owner_name
+            FROM services s
+            INNER JOIN users u ON u.user_id = s.owner_id
+            WHERE s.approved_sitter_id = ? AND s.status IN ('approved', 'ongoing')
+            ORDER BY s.service_id DESC
+            """,
+            (sitter_id,),
+        ).fetchall()
+        done_rows = conn.execute(
+            """
+            SELECT s.*, u.username AS owner_name
+            FROM services s
+            INNER JOIN users u ON u.user_id = s.owner_id
+            WHERE s.approved_sitter_id = ? AND s.status = 'completed'
+            ORDER BY s.service_id DESC
+            """,
+            (sitter_id,),
+        ).fetchall()
+        browse_cards = []
+        for r in browse_rows:
+            sid_svc = int(r["service_id"])
+            if sid_svc in rejected_apply_ids:
+                continue
+            if _is_service_in_past(r):
+                continue
+            card = _service_row_to_card_for_sitter(r)
+            card["alreadyApplied"] = sid_svc in pending_apply_ids
+            card["applicationBlockedReason"] = (
+                _sitter_booking_time_error(
+                    conn, sitter_id, r, sid_svc, include_pending=True
+                )
+                if not card["alreadyApplied"]
+                else None
+            )
+            browse_cards.append(card)
+        upcoming_cards = []
+        for r in up_rows:
+            # Keep approved/ongoing jobs visible for sitter tracking even after start time.
+            upcoming_cards.append(_service_row_to_card_for_sitter(r))
+        return {
+            "browse": browse_cards,
+            "upcoming": upcoming_cards,
+            "completed": [_service_row_to_card_for_sitter(r) for r in done_rows],
+        }
+    finally:
+        conn.close()
+
+
+def fetch_sitter_apply_defaults(user_id):
+    """Prefill apply modal from account (username as display name)."""
+    if not user_id:
+        return {
+            "name": "",
+            "phone": "",
+            "gender": "",
+            "experienceYears": 0,
+        }
+    conn = get_db()
+    try:
+        row = conn.execute(
+            """
+            SELECT username, phone_number, gender, experience_years
+            FROM users WHERE user_id = ?
+            """,
+            (user_id,),
+        ).fetchone()
+        if not row:
+            return {
+                "name": "",
+                "phone": "",
+                "gender": "",
+                "experienceYears": 0,
+            }
+        ey = row["experience_years"]
+        try:
+            exp = int(ey) if ey is not None else 0
+        except (TypeError, ValueError):
+            exp = 0
+        g = (row["gender"] or "").strip()
+        if g not in ("Male", "Female"):
+            g = ""
+        return {
+            "name": (row["username"] or "").strip(),
+            "phone": (row["phone_number"] or "").strip(),
+            "gender": g,
+            "experienceYears": max(0, min(60, exp)),
+        }
+    finally:
+        conn.close()
 
 
 @app.route("/sitter/services")
@@ -3816,6 +3544,71 @@ def sitter_apply_service(sid):
     return redirect(url_for("sitter_services"))
 
 
+def fetch_sitter_applications_payload(sitter_id):
+    if not sitter_id:
+        return []
+    conn = get_db()
+    try:
+        rows = conn.execute(
+            """
+            SELECT a.application_id, a.status,
+                   s.service_type, s.pet_type, s.number_of_pets, s.service_date, s.service_time,
+                   s.location, s.salary, s.full_address, s.pickup_address, s.destination_address,
+                   o.username AS owner_name, o.phone_number AS owner_phone,
+                   o.email AS owner_email,
+                   o.avatar_filename AS owner_avatar_filename
+            FROM applications a
+            INNER JOIN services s ON s.service_id = a.service_id
+            INNER JOIN users o ON o.user_id = s.owner_id
+            WHERE a.sitter_id = ?
+            ORDER BY a.application_id DESC
+            """,
+            (sitter_id,),
+        ).fetchall()
+        out = []
+        for r in rows:
+            out.append(
+                {
+                    "applicationId": r["application_id"],
+                    "serviceType": r["service_type"],
+                    "petType": r["pet_type"],
+                    "pets": int(r["number_of_pets"] or 0) or 1,
+                    "date": _format_service_date(r["service_date"]),
+                    "time": r["service_time"] or "—",
+                    "location": r["location"],
+                    "salary": _salary_display(r["salary"]),
+                    "ownerName": r["owner_name"],
+                    "status": _status_title(r["status"]),
+                    "ownerPhone": (r["owner_phone"] or "").strip(),
+                    "ownerEmail": (r["owner_email"] or "").strip(),
+                    "ownerAvatarUrl": _avatar_url_for_storage(
+                        r["owner_avatar_filename"]
+                    ),
+                    # PRIVACY: Full address is only sent to the frontend if this application is 'approved'.
+                    # For pending or rejected applications, fullAddress is returned as an empty string
+                    # so the sitter cannot see the address until the owner officially approves them.
+                    "pickupAddress": (
+                        (r["pickup_address"] or "").strip()
+                        if (r["status"] or "").lower() == "approved"
+                        else ""
+                    ),
+                    "destinationAddress": (
+                        (r["destination_address"] or "").strip()
+                        if (r["status"] or "").lower() == "approved"
+                        else ""
+                    ),
+                    "fullAddress": (
+                        (r["full_address"] or "").strip()
+                        if (r["status"] or "").lower() == "approved"
+                        else ""
+                    ),
+                }
+            )
+        return out
+    finally:
+        conn.close()
+
+
 @app.route("/sitter/applications")
 def sitter_applications():
     uid = session.get("user_id")
@@ -3825,7 +3618,10 @@ def sitter_applications():
         sitter_applications_payload=apps,
     )
 
+# endregion
 
+
+# region 20. Chatbot messages
 @app.route("/chatbot/message", methods=["POST"])
 def chatbot_message():
     if not session.get("user_id") or session.get("role") not in {
@@ -3854,6 +3650,61 @@ def chatbot_message():
             503,
         )
     return jsonify(reply=reply)
+
+# endregion
+
+
+# region 21. Notification history and read status
+def _format_notification_created_at(val):
+    """Format notification timestamps to Kuala Lumpur local time."""
+    if not val:
+        return "—"
+    s = str(val).strip().replace("T", " ")
+    try:
+        if len(s) >= 19:
+            dt = datetime.strptime(s[:19], "%Y-%m-%d %H:%M:%S")
+        elif len(s) >= 16:
+            dt = datetime.strptime(s[:16], "%Y-%m-%d %H:%M")
+        else:
+            dt = datetime.strptime(s[:10], "%Y-%m-%d")
+        dt_kl = dt.replace(tzinfo=timezone.utc).astimezone(KL_TZ)
+        return dt_kl.strftime("%d %b %Y, %I:%M %p")
+    except (ValueError, TypeError):
+        return s[:19] if len(s) > 10 else "—"
+
+
+def fetch_notifications_for_user(user_id):
+    if not user_id:
+        return []
+    conn = get_db()
+    try:
+        rows = conn.execute(
+            """
+            SELECT notification_id, title, message, notif_type, is_read, created_at
+            FROM notifications
+            WHERE user_id = ?
+            ORDER BY notification_id DESC
+            """,
+            (user_id,),
+        ).fetchall()
+        out = []
+        for r in rows:
+            ts = _utc_ts_bundle_for_display(r["created_at"])
+            headline = _notification_title_fallback(r["notif_type"], r["message"])
+            out.append(
+                {
+                    "notification_id": r["notification_id"],
+                    "title": headline,
+                    "message": r["message"],
+                    "notif_type": r["notif_type"],
+                    "is_read": int(r["is_read"] or 0),
+                    "created_at": ts["labelKl"] or "—",
+                    "created_at_iso": ts["iso"],
+                }
+            )
+        return out
+    finally:
+        conn.close()
 
 
 @app.route("/notifications")
@@ -3919,7 +3770,10 @@ def api_notifications_list():
         )
     return jsonify({"notifications": out})
 
+# endregion
 
+
+# region 22. Admin recent activity API
 @app.route("/api/admin/recent-activity")
 def api_admin_recent_activity():
     """JSON: latest admin dashboard recent activity rows."""
@@ -3929,6 +3783,85 @@ def api_admin_recent_activity():
         return jsonify({"error": "Unauthorized"}), 401
     payload = fetch_admin_dashboard_payload()
     return jsonify({"recentActivity": payload.get("recentActivity", [])})
+
+# endregion
+
+
+# region 23. Profile and avatar management
+AVATAR_MAX_BYTES = 5 * 1024 * 1024
+AVATAR_STATIC_PREFIX = "uploads/avatars"
+
+
+def _image_extension_from_magic(prefix: bytes):
+    """Return file suffix (e.g. '.png') from magic bytes, or None."""
+    if len(prefix) < 12:
+        return None
+    if prefix.startswith(b"\xff\xd8\xff"):
+        return ".jpg"
+    if prefix.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ".png"
+    if prefix[:6] in (b"GIF87a", b"GIF89a"):
+        return ".gif"
+    if prefix.startswith(b"RIFF") and len(prefix) >= 12 and prefix[8:12] == b"WEBP":
+        return ".webp"
+    return None
+
+
+def _avatar_abs_dir():
+    return os.path.join(_APP_DIR, "static", "uploads", "avatars")
+
+
+def _static_file_exists(relative_under_static: str) -> bool:
+    if not relative_under_static or ".." in relative_under_static:
+        return False
+    parts = relative_under_static.replace("\\", "/").split("/")
+    full = os.path.realpath(os.path.join(_APP_DIR, "static", *parts))
+    root = os.path.realpath(os.path.join(_APP_DIR, "static"))
+    if full != root and not full.startswith(root + os.sep):
+        return False
+    return os.path.isfile(full)
+
+
+def _save_user_avatar_file(user_id: int, file_storage):
+    """
+    Validate and save uploaded avatar. Returns (ok, error_message, relative_static_path).
+    relative_static_path like 'uploads/avatars/3.png' for url_for('static', filename=...).
+    """
+    if not file_storage or not (file_storage.filename or "").strip():
+        return False, "No file selected.", None
+    raw = file_storage.read(AVATAR_MAX_BYTES + 1)
+    if len(raw) > AVATAR_MAX_BYTES:
+        return False, "Image must be 5 MB or smaller.", None
+    ext = _image_extension_from_magic(raw[:16])
+    if not ext:
+        return False, "Please upload a JPG, PNG, GIF, or WebP image.", None
+
+    dest_dir = _avatar_abs_dir()
+    os.makedirs(dest_dir, exist_ok=True)
+    for old in glob.glob(os.path.join(dest_dir, f"{int(user_id)}.*")):
+        try:
+            os.remove(old)
+        except OSError:
+            pass
+
+    basename = f"{int(user_id)}{ext}"
+    abs_path = os.path.join(dest_dir, basename)
+    try:
+        with open(abs_path, "wb") as f:
+            f.write(raw)
+    except OSError as e:
+        return False, f"Could not save image ({e}).", None
+
+    rel = f"{AVATAR_STATIC_PREFIX}/{basename}"
+    return True, "", rel
+
+
+def _avatar_url_for_storage(relative_path):
+    """Build avatar URL; fall back to neutral placeholder avatar."""
+    fn = (relative_path or "").strip()
+    if fn and _static_file_exists(fn):
+        return url_for("static", filename=fn)
+    return url_for("static", filename="images/avatar-placeholder.svg")
 
 
 def _profile_page_context(user_id):
@@ -4078,7 +4011,153 @@ def profile():
 
     return render_template("profile.html", **_profile_page_context(uid))
 
+# endregion
 
+
+# region 24. Booking and service end reminders
+# Background reminders: day-before booking (KL date), end-of-slot nudge for owners to complete + review;
+# start_booking_reminder_scheduler in __main__ (daemon thread, tick via PAWHUB_REMINDER_TICK_SEC).
+
+def run_booking_reminder_job():
+    """
+    One day before the booked service date (Kuala Lumpur calendar): notify owner and
+    assigned sitter once per service via create_notification (Socket.IO when online).
+    """
+    today_kl = datetime.now(KL_TZ).date()
+    booking_day_str = (today_kl + timedelta(days=1)).isoformat()
+    conn = get_db()
+    try:
+        rows = conn.execute(
+            """
+            SELECT service_id, owner_id, approved_sitter_id, service_type, pet_type,
+                   service_date, service_time, location
+            FROM services
+            WHERE service_date = ?
+              AND lower(status) IN ('approved', 'ongoing')
+              AND approved_sitter_id IS NOT NULL
+              AND IFNULL(booking_reminder_sent, 0) = 0
+            """,
+            (booking_day_str,),
+        ).fetchall()
+        for r in rows:
+            sid = int(r["service_id"])
+            oid = int(r["owner_id"])
+            sitter_id = int(r["approved_sitter_id"])
+            st = (r["service_type"] or "service").strip()
+            pt = (r["pet_type"] or "").strip()
+            date_disp = _format_service_date(r["service_date"])
+            time_disp = _format_service_time(r["service_time"])
+            loc = (r["location"] or "").strip()
+            loc_phrase = f" in {loc}" if loc else ""
+            msg_owner = f"Just a heads-up: your {st} visit is tomorrow ({date_disp}) at {time_disp}"
+            msg_sitter = (
+                f"You're on for {st} ({pt}) tomorrow ({date_disp}) at {time_disp}"
+            )
+            try:
+                create_notification(oid, msg_owner, "warning")
+                create_notification(sitter_id, msg_sitter, "warning")
+                conn.execute(
+                    "UPDATE services SET booking_reminder_sent = 1 WHERE service_id = ?",
+                    (sid,),
+                )
+                conn.commit()
+            except Exception as exc:
+                conn.rollback()
+                print(f"[pawhub reminders] service_id={sid}: {exc}")
+    finally:
+        conn.close()
+
+
+def run_service_end_reminder_job():
+    """
+    After scheduled end (start + duration in Kuala Lumpur wall time): notify the pet owner
+    once per service to mark the visit complete and leave a review (Socket.IO when online).
+    """
+    now_kl = datetime.now(KL_TZ).replace(tzinfo=None)
+    conn = get_db()
+    try:
+        rows = conn.execute(
+            """
+            SELECT service_id, owner_id, service_type, service_date, service_time, duration, location
+            FROM services
+            WHERE lower(status) IN ('approved', 'ongoing')
+              AND approved_sitter_id IS NOT NULL
+              AND IFNULL(service_end_reminder_sent, 0) = 0
+            """
+        ).fetchall()
+        for r in rows:
+            sid = int(r["service_id"])
+            oid = int(r["owner_id"])
+            start_dt = _parse_service_start(r["service_date"], r["service_time"])
+            delta = _service_duration_to_timedelta(r["duration"] or "")
+            if not start_dt or not delta:
+                continue
+            end_dt = start_dt + delta
+            if now_kl < end_dt:
+                continue
+            st = (r["service_type"] or "service").strip()
+            time_disp = _format_service_time(r["service_time"])
+            date_disp = _format_service_date(r["service_date"])
+            loc = (r["location"] or "").strip()
+            loc_phrase = f" ({loc})" if loc else ""
+            msg = (
+                f"Your {st} on {date_disp} at {time_disp}{loc_phrase} has reached its scheduled end. "
+                "Open Applications → Approved to mark the visit complete, then leave a star rating and review for your sitter."
+            )
+            try:
+                create_notification(oid, msg, "info")
+                conn.execute(
+                    "UPDATE services SET service_end_reminder_sent = 1 WHERE service_id = ?",
+                    (sid,),
+                )
+                conn.commit()
+            except Exception as exc:
+                conn.rollback()
+                print(f"[pawhub reminders] service_end service_id={sid}: {exc}")
+    finally:
+        conn.close()
+
+
+def _booking_reminder_scheduler_loop():
+    """Runs service-end nudges and day-before booking reminders on one tick (daemon thread)."""
+    initial_delay = int(
+        os.environ.get("BOOKING_REMINDER_START_DELAY_SEC", "15") or "15"
+    )
+    # End-of-slot checks need a short interval; BOOKING_REMINDER_INTERVAL_SEC is no longer read here.
+    tick = int(os.environ.get("PAWHUB_REMINDER_TICK_SEC", "60") or "60")
+    time.sleep(max(5, initial_delay))
+    while True:
+        try:
+            run_service_end_reminder_job()
+        except Exception as exc:
+            print(f"[pawhub reminders] service-end job error: {exc}")
+        try:
+            run_booking_reminder_job()
+        except Exception as exc:
+            print(f"[pawhub reminders] booking-day job error: {exc}")
+        time.sleep(max(30, tick))
+
+
+_booking_reminder_scheduler_started = False
+
+
+def start_booking_reminder_scheduler():
+    """Start background jobs: post-slot owner nudge + day-before booking reminders (see PAWHUB_REMINDER_TICK_SEC)."""
+    global _booking_reminder_scheduler_started
+    if _booking_reminder_scheduler_started:
+        return
+    _booking_reminder_scheduler_started = True
+    t = threading.Thread(
+        target=_booking_reminder_scheduler_loop,
+        name="pawhub-reminder-scheduler",
+        daemon=True,
+    )
+    t.start()
+
+# endregion
+
+
+# region 25. Application entry point
 if __name__ == "__main__":
     # Use socketio.run so WebSocket / Engine.IO works (real-time notifications).
     # On macOS, Control Center (AirPlay Receiver) often binds TCP port 5000 and
@@ -4091,3 +4170,5 @@ if __name__ == "__main__":
     )
     _port = int(os.environ.get("PORT", _default_port))
     socketio.run(app, debug=True, allow_unsafe_werkzeug=True, port=_port)
+
+# endregion
