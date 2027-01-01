@@ -82,8 +82,13 @@
 
             <div class="col-md-6 mb-3">
               <label class="form-label" for="signup-phone">Phone Number</label>
-              <input id="signup-phone" name="phone" type="text" class="form-control custom-input" placeholder="Enter phone number" required autocomplete="tel" value="{{ signup_phone }}">
-            </div>
+              <input id="signup-phone" name="phone" type="text"
+                    maxlength="12" minlength="10" inputmode="numeric"
+                    class="form-control custom-input"
+                    placeholder="Enter phone number"
+                    required autocomplete="tel"
+                    value="{{ signup_phone }}">     
+             </div>
           </div>
 
           <div class="mb-3">

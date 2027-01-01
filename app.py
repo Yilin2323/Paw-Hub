@@ -951,8 +951,11 @@ def signup():
             flash("Username is required.", "danger")
             return render_template("signup.html", **form_ctx)
 
-        if not phone:
-            flash("Phone number is required.", "danger")
+        if not phone.isdigit() or len(phone) < 10 or len(phone) > 12:
+            flash(
+                "Phone number must contain only digits and be between 10 and 12 digits.",
+                "danger",
+            )
             return render_template("signup.html", **form_ctx)
 
         if not email:
@@ -1003,6 +1006,7 @@ def signup():
                     gender_val,
                 ),
             )
+            # Registration Failure Handling
             new_uid = cur.lastrowid  # The auto-generated ID for the new user row
 
             # --- Step 7: Send the OTP verification email ---
@@ -3505,8 +3509,8 @@ def sitter_apply_service(sid):
     errs = []
     if not name or len(name) > 120:
         errs.append("Name is required (max 120 characters).")
-    if not phone or len(phone) > 40:
-        errs.append("Phone number is required (max 40 characters).")
+    if not phone or len(phone) > 12:
+        errs.append("Phone number is required (max 12 characters).")
     if gender not in ("Male", "Female"):
         errs.append("Please select a gender.")
     if exp < 0 or exp > 60:
