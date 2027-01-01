@@ -1505,7 +1505,7 @@ def forgot_password():
     if request.method == "POST":
         email = (request.form.get("email") or "").strip().lower()
 
-        # Clear any old password-reset session data from a previous attempt.
+        # Clear any previous password reset session data to avoid confusion.
         session.pop("password_reset_user_id", None)
         session.pop("password_reset_verified", None)
 
@@ -1513,7 +1513,7 @@ def forgot_password():
             flash("Enter the email you used to register.", "danger")
             return render_template("forgot_password.html", forgot_email="")
 
-        # Look up the account — only registered emails can trigger a reset.
+        # check if the email exists in the database
         row = get_user_by_email(email)
         if not row:
             flash(
@@ -1544,7 +1544,7 @@ def forgot_password():
         finally:
             conn.close()
 
-        # Save the user's ID in the session so Step 2 knows which account to reset.
+        # Store Reset User ID in Session
         session.pop("pending_verify_user_id", None)
         session["password_reset_user_id"] = row["user_id"]
         session.pop("password_reset_verified", None)
@@ -1736,7 +1736,9 @@ def forgot_password_new():
 
     # Guard: user must have completed both Step 1 and Step 2.
     uid = session.get("password_reset_user_id")
-    if not uid or not session.get("password_reset_verified"):
+    if not uid or not session.get(
+        "password_reset_verified"
+    ):  # Prevent Skipping OTP Verification
         flash("Verify the code from your email first.", "info")
         return redirect(url_for("forgot_password"))
 
@@ -1762,7 +1764,7 @@ def forgot_password_new():
             flash("Passwords do not match.", "danger")
             return render_template("forgot_password_new.html")
 
-        # --- Hash the new password before saving ---
+        # --- Hash the new passord before saving ---
         # This is exactly the same as during signup — the plain text is never stored.
         pw_hash = generate_password_hash(password)
 
@@ -1777,7 +1779,7 @@ def forgot_password_new():
                     pwd_reset_otp_sent_at = NULL
                 WHERE user_id = ?
                 """,
-                (pw_hash, uid),
+                (pw_hash, uid),  # ? mean number of parameters to be passed in the tuple
             )
             conn.commit()
         finally:
@@ -2236,10 +2238,15 @@ def create_service():
         description = (request.form.get("description") or "").strip()
         # Full address is optional — owner may leave it blank and contact sitter directly.
         # It is stored privately and only shown to the approved sitter (never shown on the public listing).
+
+        # Initiallize pickup and destination addresses for Pet Taxi to empty strings.
+        # 如果没有初始化，普通 Service 执行 SQL 时可能出现 UnboundLocalError
         full_address = (request.form.get("full_address") or "").strip()
 
         pickup_address = ""
         destination_address = ""
+
+        # For Pet Taxi, pickup and destination addresses are required and must be validated.
         if service_type == "Pet Taxi":
             pickup_address = (request.form.get("pickup_address") or "").strip()
             destination_address = (
@@ -2247,7 +2254,7 @@ def create_service():
             ).strip()
             if not pickup_address or not destination_address:
                 flash(
-                    "Please enter both pickup and destination addresses for Pet Taxi.",
+                    "Please enter both pickup and destination addresses.",
                     "danger",
                 )
                 return render_template("create_service.html"), 400
@@ -2257,6 +2264,7 @@ def create_service():
                     "danger",
                 )
                 return render_template("create_service.html"), 400
+            # replace full_address
             full_address = ""
 
         # Whitelists keep options aligned with dropdown UI and protect DB integrity.
@@ -2274,6 +2282,7 @@ def create_service():
             "Bukit Jalil",
             "Puchong",
             "Cheras",
+            "other",
         }
         if (
             pet_type not in allowed_pet
@@ -2301,7 +2310,7 @@ def create_service():
 
         conn = get_db()
         try:
-            # New listings always start as "pending" so sitters can browse/apply.
+            # Store the service listing in the database with status 'pending' for sitters to apply.
             conn.execute(
                 """
                 INSERT INTO services (
@@ -2330,7 +2339,7 @@ def create_service():
             conn.commit()
         finally:
             conn.close()
-        flash("Your service is live. Sitters can now apply.", "success")
+        flash("Your service posted. Sitters can now apply.", "success")
         return redirect(url_for("owner_services"))
 
     return render_template("create_service.html")
@@ -3353,9 +3362,14 @@ def sitter_dashboard():
 
 # region 19. Sitter service listings and applications
 def _service_row_to_card_for_sitter(row):
-    """Adds owner username; postedAt comes from _service_row_to_card (under status badge)."""
+    """Adds owner username and Pet Taxi addresses."""
     card = _service_row_to_card(row)
     card["ownerName"] = (row["owner_name"] or "").strip() or "Owner"
+
+    if row["service_type"] == "Pet Taxi":
+        card["pickupAddress"] = (row["pickup_address"] or "").strip()
+        card["destinationAddress"] = (row["destination_address"] or "").strip()
+
     return card
 
 
@@ -3656,12 +3670,12 @@ def fetch_sitter_applications_payload(sitter_id):
                     # so the sitter cannot see the address until the owner officially approves them.
                     "pickupAddress": (
                         (r["pickup_address"] or "").strip()
-                        if (r["status"] or "").lower() == "approved"
+                        if (r["status"] or "").lower() in {"pending", "approved"}
                         else ""
                     ),
                     "destinationAddress": (
                         (r["destination_address"] or "").strip()
-                        if (r["status"] or "").lower() == "approved"
+                        if (r["status"] or "").lower() in {"pending", "approved"}
                         else ""
                     ),
                     "fullAddress": (

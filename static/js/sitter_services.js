@@ -233,14 +233,18 @@
     var ul = document.createElement("ul");
     ul.className = "os-details os-details--grow";
     if (item.ownerName && String(item.ownerName).trim()) {
-      appendDetailRow(ul, "Posted by", String(item.ownerName).trim());
+      appendDetailRow(ul, "Posted by :", String(item.ownerName).trim());
     }
-    appendDetailRow(ul, "Date", item.date || "—");
-    appendDetailRow(ul, "Time", item.time || "—");
-    appendDetailRow(ul, "Location", item.location || "—");
+    appendDetailRow(ul, "Date :", item.date || "—");
+    appendDetailRow(ul, "Time :", item.time || "—");
+    appendDetailRow(ul, "Location :", item.location || "—");
+    if (item.serviceType === "Pet Taxi") {
+    appendDetailRow(ul, "Pickup Address :", item.pickupAddress || "—", "d-block");
+    appendDetailRow(ul, "Destination Address :", item.destinationAddress || "—", "d-block");
+}
     appendDetailRow(
       ul,
-      "Salary",
+      "Salary :",
       (item.salary || "—").replace(/\s+/g, " ").trim(),
       "os-details__v--salary"
     );

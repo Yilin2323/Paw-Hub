@@ -5,11 +5,13 @@
     var field = form.elements.namedItem(name);
     if (field) field.value = savedValues[name];
   });
+  // Retrieve Service Type from create_service.html 
   var serviceType = form.elements.namedItem("service_type");
   function syncTaxiAddresses() {
     var isTaxi = serviceType.value === "Pet Taxi";
     document.getElementById("taxi-address-fields").hidden = !isTaxi;
     document.getElementById("full-address-field").hidden = isTaxi;
+    // Disable the full address field when Pet Taxi is selected, and enable pickup/destination fields.
     form.elements.namedItem("full_address").disabled = isTaxi;
     ["pickup_address", "destination_address"].forEach(function (name) {
       var field = form.elements.namedItem(name);
