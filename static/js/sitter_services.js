@@ -363,7 +363,6 @@
     return !!(fv.pet || fv.svc || fv.loc);
   }
 
-  /** Same rules for browse, upcoming, and completed so pills affect the whole page. */
   // Filter items by the selected refine pill values (pet type, service type, location).
   function filterItemsByRefine(list) {
     var fv = getFilterValues();

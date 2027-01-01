@@ -1918,6 +1918,7 @@ def _format_service_time(service_time):
     return t_norm
 
 
+# Hide the service from the owner dashboard if the service date/time is in the past. This is used to filter out old pending listings that the owner forgot to remove.
 def _is_service_in_past(row):
     dt = _parse_service_start(row["service_date"], row["service_time"])
     if not dt:
@@ -2176,34 +2177,71 @@ def owner_service_review(sid):
     return redirect(url_for("owner_applications") + "#applications-approved")
 
 
+# Delete service listing (and all associated applications and reviews)
 @app.route("/owner/services/<int:sid>/delete", methods=["POST"])
 def owner_service_delete(sid):
     uid = session.get("user_id")
     conn = get_db()
     try:
-        own = conn.execute(
-            "SELECT 1 FROM services WHERE service_id = ? AND owner_id = ?",
+        # Keep the ownership check and deletion in one transaction
+        conn.execute("BEGIN IMMEDIATE")
+
+        # Retrieve service type and owner username
+        service = conn.execute(
+            """
+            SELECT s.service_type, u.username AS owner_name
+            FROM services s
+            INNER JOIN users u ON s.owner_id = u.user_id
+            WHERE s.service_id = ?
+            AND s.owner_id = ?
+            AND lower(s.status) = 'pending'
+            """,
             (sid, uid),
         ).fetchone()
-        if not own:
-            flash("Service not found.", "danger")
+
+        if not service:
+            flash("No post found.", "danger")
             return redirect(url_for("owner_services"))
+
+        # Retrieve pending applicants before deleting the service
+        applicants = conn.execute(
+            """
+            SELECT sitter_id
+            FROM applications
+            WHERE service_id = ?
+            AND lower(status) = 'pending'
+            """,
+            (sid,),
+        ).fetchall()  # Fetch all pending applicants for the service
+
+        # Delete all related records in a single transaction to maintain database integrity.
         conn.execute("DELETE FROM applications WHERE service_id = ?", (sid,))
         conn.execute(
             "DELETE FROM reviews WHERE service_id = ?",
             (sid,),
         )
         conn.execute(
-            "DELETE FROM services WHERE service_id = ? AND owner_id = ?",
+            "DELETE FROM services WHERE service_id = ? AND owner_id = ? AND lower(status) = 'pending'",
             (sid, uid),
         )
         conn.commit()
-        flash("Service deleted.", "success")
+        flash("Post deleted.", "success")
     finally:
         conn.close()
+
+        # Notify all pending applicants when owner deletes the post
+    for applicant in applicants:
+        create_notification(
+            applicant["sitter_id"],
+            f"The {service['service_type']} service you applied for "
+            f"has been deleted by {service['owner_name']}. "
+            "Browse other available posts to find your next job.",
+            "warning",
+        )
     return redirect(url_for("owner_services"))
 
 
+# Edit service description
 @app.route("/owner/services/<int:sid>/description", methods=["POST"])
 def owner_service_patch_desc(sid):
     uid = session.get("user_id")
@@ -2214,6 +2252,7 @@ def owner_service_patch_desc(sid):
             """
             UPDATE services SET description = ?
             WHERE service_id = ? AND owner_id = ?
+            AND lower(status) = 'pending'
             """,
             (desc, sid, uid),
         )
@@ -3451,6 +3490,7 @@ def fetch_sitter_service_partition(sitter_id):
                 continue
             if _is_service_in_past(r):
                 continue
+            # continue means skip , so rejected and past services are not shown in browse cards
             card = _service_row_to_card_for_sitter(r)
             card["alreadyApplied"] = sid_svc in pending_apply_ids
             card["applicationBlockedReason"] = (

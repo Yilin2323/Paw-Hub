@@ -211,6 +211,7 @@
       art.appendChild(head);
       art.appendChild(buildDetailsList(item, false));
 
+      // Edit buttons
       var actions = document.createElement("div");
       actions.className = "os-card__actions";
       var editBtn = document.createElement("button");
@@ -219,9 +220,13 @@
       editBtn.textContent = "Edit";
       editBtn.addEventListener("click", function () {
         var next = window.prompt("Update description", item.description || "");
+
+        // if the user cancels the prompt, next will be null. 
         if (next === null) return;
         var f = document.createElement("form");
         f.method = "post";
+
+        // Dynamically Create Form and Submit to the Edit Description Endpoint
         f.action = "/owner/services/" + item.id + "/description";
         var inp = document.createElement("input");
         inp.type = "hidden";
@@ -231,12 +236,14 @@
         document.body.appendChild(f);
         f.submit();
       });
+
+      //Delete buttons
       var delBtn = document.createElement("button");
       delBtn.type = "button";
       delBtn.className = "os-btn os-btn--outline-danger";
       delBtn.textContent = "Delete";
       delBtn.addEventListener("click", function () {
-        if (window.confirm("Delete this listing?")) postTo("/owner/services/" + item.id + "/delete");
+        if (window.confirm("Delete this post?")) postTo("/owner/services/" + item.id + "/delete");
       });
       actions.appendChild(editBtn);
       actions.appendChild(delBtn);
