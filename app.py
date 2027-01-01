@@ -444,6 +444,7 @@ def get_user_by_id(user_id):
         conn.close()
 
 
+# 4 sets of endpoints: public, owner-only, sitter-only, admin-only. Used in @app.before_request.
 PUBLIC_ENDPOINTS = frozenset(
     {
         "index",
@@ -537,6 +538,8 @@ def is_strong_password(password):
 
 
 @app.context_processor
+# inject_auth() 将这些变量提供给 Jinja Template，用来控制不同角色看到的界面。
+# 控制 Frontend 显示
 def inject_auth():
     role = session.get("role")
     uid = session.get("user_id")
@@ -565,6 +568,8 @@ def inject_auth():
     }
 
 
+# Permission Gate: Before every request, check if the user is allowed to access the endpoint.
+# 控制 Backend 访问权限
 @app.before_request
 def mock_auth_gate():
     ep = request.endpoint
@@ -577,7 +582,7 @@ def mock_auth_gate():
         return redirect(url_for("login", next=request.path))
     if ep in OWNER_ONLY and role != "owner":
         if role == "sitter":
-            return redirect(url_for("sitter_dashboard"))
+            return redirect(url_for("index"))
         if role == "admin":
             return redirect(url_for("index"))
         return redirect(url_for("login"))
@@ -591,7 +596,7 @@ def mock_auth_gate():
         if role == "owner":
             return redirect(url_for("index"))
         if role == "sitter":
-            return redirect(url_for("sitter_dashboard"))
+            return redirect(url_for("index"))
         return redirect(url_for("login"))
 
 
@@ -801,8 +806,8 @@ def login():
         row = get_user_by_email(email)
 
         # --- Step 3: Verify the password using hashing ---
-        # check_password_hash() re-scrambles the typed password and compares it
-        # to the stored hash. The plain password is NEVER stored in the database.
+        # not row means no account found with that email, or the password hash check fails.
+        # not check_password_hash(row["password"], password) means the typed password does not match the stored hash.
         if not row or not check_password_hash(row["password"], password):
             flash("Invalid email or password.", "danger")
 
@@ -831,8 +836,7 @@ def login():
             session["display_name"] = row["username"]
             session["avatar_filename"] = (row["avatar_filename"] or "").strip()
 
-            # Redirect to the page the user originally tried to visit (if any),
-            # otherwise send them to their role's home dashboard.
+            # Role based access control: redirect to the appropriate dashboard based on the user's role.
             nxt = _safe_next_url(request.form.get("next") or request.args.get("next"))
             if nxt:
                 return redirect(nxt)
@@ -1081,6 +1085,7 @@ def _mail_credentials():
     return raw_u, password
 
 
+# Generate a random 6 digit code, from 000000 to 999999, as it is 10^6
 def _generate_otp_code():
     return f"{secrets.randbelow(10**OTP_LENGTH):0{OTP_LENGTH}d}"
 
@@ -1214,7 +1219,7 @@ def assign_and_email_otp(conn, user_id, email):
 
     Returns (True, "") on success, or (False, error_message) if the email could not be sent.
     """
-    otp = _generate_otp_code()  # e.g. "483920" — a random 6-digit string
+    otp = _generate_otp_code()
 
     # Try sending the OTP email first. If this fails, we return immediately without saving anything.
     ok, err = send_otp_email(email, otp, "signup")
@@ -1226,6 +1231,7 @@ def assign_and_email_otp(conn, user_id, email):
     # This means even if someone reads the database, they cannot see the original OTP.
     otp_hash = generate_password_hash(otp)
 
+    # OTP Expiry Calculation
     now = datetime.now(timezone.utc)
     expires = now + timedelta(
         minutes=OTP_EXPIRY_MINUTES
@@ -1233,7 +1239,8 @@ def assign_and_email_otp(conn, user_id, email):
     sent_iso = _utc_naive_iso(now)
     exp_iso = _utc_naive_iso(expires)
 
-    # Save the hashed OTP, its expiry time, and the send time into the database.
+    # Update the user's record in the database with the new OTP hash and expiry time.
+
     conn.execute(
         """
         UPDATE users
@@ -1344,6 +1351,7 @@ def verify_email():
             )
 
         # --- Step 4: Code is correct — activate the account ---
+        # Update the database to mark the email as verified and clear the OTP fields.
         conn = get_db()
         try:
             conn.execute(
@@ -1362,6 +1370,7 @@ def verify_email():
             conn.close()
 
         # Clear the temporary session key and send the user to login.
+        # 清除 OTP 资料可以防止已经使用的 OTP 再次被验证
         session.pop("pending_verify_user_id", None)
         flash("Email verified. You can sign in now.", "success")
         return redirect(url_for("login"))
@@ -1400,6 +1409,7 @@ def verify_email_resend():
         return redirect(url_for("login"))
 
     # --- Enforce the resend cooldown ---
+    # Resend Cooldown Algorithms
     now_naive = datetime.now(timezone.utc).replace(tzinfo=None)
     last_sent = _parse_utc_naive_iso(user_row["otp_last_sent_at"])
     if last_sent:
