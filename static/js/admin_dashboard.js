@@ -1,4 +1,5 @@
 (function () {
+  // Part 01. Service chart colors and slices
   // Okabe–Ito colour-blind-friendly palette, keyed by service for stable colours.
   const SERVICE_DONUT_COLORS = {
     "Pet Sitting": "#0072B2", // Blue
@@ -30,6 +31,7 @@
     return `conic-gradient(${stops.join(", ")})`;
   }
 
+  // Part 02. Animated summary counts
   function prefersReducedMotion() {
     return (
       typeof window.matchMedia === "function" &&
@@ -80,6 +82,7 @@
     }
   }
 
+  // Part 03. Service type chart
   function renderServiceTypesPie(dash) {
     const pieEl = document.getElementById("admin-dash-service-pie");
     const legendEl = document.getElementById("admin-dash-service-legend");
@@ -166,6 +169,7 @@
     review: { label: "Review", icon: "bi-star-fill", wrap: "review" },
   };
 
+  // Part 04. Recent activity list
   function activityMetaForRow(row) {
     const k = String(row.kind || "").toLowerCase();
     if (ACTIVITY_KIND_META[k]) return ACTIVITY_KIND_META[k];
@@ -246,6 +250,7 @@
     });
   }
 
+  // Part 05. Dashboard setup and activity refresh
   function initAdminDashboard() {
     const dash = window.PAWHUB_ADMIN_DASHBOARD;
     if (!dash) {

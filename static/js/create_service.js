@@ -1,10 +1,12 @@
 (function () {
+  // Part 01. Restore saved form values
   var form = document.getElementById("create-service-form");
   var savedValues = JSON.parse(form.dataset.savedValues);
   Object.keys(savedValues).forEach(function (name) {
     var field = form.elements.namedItem(name);
     if (field) field.value = savedValues[name];
   });
+  // Part 02. Pet taxi addresses and form submission
   // Retrieve Service Type from create_service.html 
   var serviceType = form.elements.namedItem("service_type");
   function syncTaxiAddresses() {
@@ -27,6 +29,7 @@
   var dateEl = document.getElementById("service-date");
   var timeEl = document.getElementById("service-time");
   if (!dateEl || !timeEl) return;
+  // Part 03. Earliest booking time in Kuala Lumpur
   var KL_TIMEZONE = "Asia/Kuala_Lumpur";
 
   function pad2(n) {

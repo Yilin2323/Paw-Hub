@@ -2,6 +2,7 @@
  * Owner My Services — data from window.PAWHUB_OWNER_SERVICE_PARTITION (Flask / DB).
  */
 (function () {
+  // Part 01. Service data and form submission
   /** Matches create_service / DB CHECK — used for the "Types of services" filter. */
   var OWNER_SERVICE_TYPES = [
     "Pet Sitting",
@@ -32,6 +33,7 @@
   }
 
   /** Status badge + listing time under it (same pattern as sitter services). */
+  // Part 02. Service card details
   function appendCardStatusColumn(head, item, tagModifierClass, tagLabel) {
     var col = document.createElement("div");
     col.className = "os-card__status-col";
@@ -110,6 +112,7 @@
     return ul;
   }
 
+  // Part 03. Expandable service history
   function appendHistoryMetaItem(row, value) {
     if (!value || value === "—") return;
     var item = document.createElement("span");
@@ -171,6 +174,7 @@
     return wrap;
   }
 
+  // Part 04. Latest requests, editing and deletion
   function emptyPlaceholder(message) {
     var p = document.createElement("p");
     p.className = "os-empty";
@@ -242,6 +246,7 @@
     });
   }
 
+  // Part 05. Upcoming bookings
   function renderUpcoming(container) {
     if (!container) return;
     container.innerHTML = "";
@@ -282,6 +287,7 @@
     });
   }
 
+  // Part 06. Completed services
   function renderCompleted(container) {
     if (!container) return;
     container.innerHTML = "";
@@ -313,6 +319,7 @@
     });
   }
 
+  // Part 07. Status tabs and URL updates
   function hashToOwnerServiceFilter() {
     var h = (window.location.hash || "").toLowerCase();
     if (h === "#owner-services-latest") return "latest";
@@ -377,6 +384,7 @@
     applyOwnerServiceTypeFilter();
   }
 
+  // Part 08. Service type filters
   function getOwnerServiceTypeFilterValue() {
     var wrap = document.getElementById("os-service-type-pills");
     if (!wrap) return "";
@@ -425,6 +433,7 @@
     });
   }
 
+  // Part 09. Connect filters and load services
   function wireOwnerServiceFilters() {
     var page = document.querySelector(".owner-services-page");
     if (!page || !page.querySelector("#owner-services-top")) return;

@@ -1,4 +1,5 @@
 (function () {
+  // Part 01. Service chart colors and slices
   // Okabe–Ito colour-blind-friendly palette, keyed by service for stable colours.
   const SERVICE_DONUT_COLORS = {
     "Pet Sitting": "#0072B2", // Blue
@@ -29,6 +30,7 @@
     return `conic-gradient(${stops.join(", ")})`;
   }
 
+  // Part 02. Animated summary counts
   function prefersReducedMotion() {
     return (
       typeof window.matchMedia === "function" &&
@@ -90,6 +92,7 @@
   }
 
   // Show applications submitted by this sitter, grouped by status in app.py.
+  // Part 03. Application status bars
   function renderApplicationStatus(dash) {
     const container = document.getElementById("sitter-dash-application-status");
     if (!container) return;
@@ -128,6 +131,7 @@
       </div>`;
   }
 
+  // Part 04. Service category chart
   function renderServiceCategoriesPie(dash) {
     const pieEl = document.getElementById("sitter-dash-service-pie");
     const legendEl = document.getElementById("sitter-dash-service-legend");
@@ -202,6 +206,7 @@
     });
   }
 
+  // Part 05. Dashboard setup
   function initSitterDashboard() {
     const dash = window.PAWHUB_SITTER_DASHBOARD;
     if (!dash) {

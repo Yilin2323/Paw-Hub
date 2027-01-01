@@ -1,4 +1,5 @@
 (function () {
+  // Part 01. Verification code entry and paste
   var otp = document.getElementById("verify-otp");
   if (otp) {
     var maxLen = parseInt(otp.getAttribute("maxlength"), 10) || 6;
@@ -14,6 +15,7 @@
     });
   }
 
+  // Part 02. Resend countdown
   var btn = document.getElementById("verify-resend-btn");
   var countdownEl = document.getElementById("verify-resend-countdown");
   if (!btn || !countdownEl) return;

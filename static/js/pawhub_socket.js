@@ -5,6 +5,7 @@
  * Also defines window.PAWHUB_RELATIVE_TIME for owner/sitter pages (notifications,
  * owner applications): elements with data-ph-ts (ISO …Z) and title (KL label).
  */
+// Part 01. Live notifications and unread badge
 (function () {
   var uid = window.PAWHUB_USER_ID;
   if (uid === null || uid === undefined) return;
@@ -45,6 +46,7 @@
 })();
 
 (function () {
+  // Part 02. Kuala Lumpur dates and relative times
   var KL = "Asia/Kuala_Lumpur";
   var tickId = null;
 

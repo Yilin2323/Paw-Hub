@@ -2,6 +2,7 @@
  * Owner applications — window.PAWHUB_OWNER_APPLICATIONS from Flask / DB.
  */
 (function () {
+  // Part 01. Format text, dates and badges
   var currentFilter = "all";
 
   function esc(s) {
@@ -72,6 +73,7 @@
     return Object.prototype.hasOwnProperty.call(icons, type) ? icons[type] : "🐾";
   }
 
+  // Part 02. Status filters and application counts
   function hashToFilter() {
     var h = (window.location.hash || "").toLowerCase();
     if (h === "#applications-pending") return "pending";
@@ -187,6 +189,7 @@
     });
   }
 
+  // Part 03. Form submission and star ratings
   function postForm(action) {
     var f = document.createElement("form");
     f.method = "post";
@@ -256,6 +259,7 @@
     paintStars(container, selected);
   }
 
+  // Part 04. Build application cards
   function render() {
     var root = document.getElementById("oa-cards-root");
     if (!root) return;
@@ -344,6 +348,7 @@
         "</dd></div>";
       detailsHtml += "</dl>";
 
+      // Show up to three past reviews.
       var past = Array.isArray(app.pastReviews) ? app.pastReviews.slice(0, 3) : [];
       var pastHtml = "";
       if (past.length) {
@@ -376,6 +381,7 @@
         isApproved && (svcSt === "ongoing" || svcSt === "approved");
       var jobDone = isApproved && svcSt === "completed";
 
+      // Choose actions for the current application status.
       var actionsHtml = "";
       if (isPending) {
         var aid = encodeURIComponent(String(app.applicationId));
@@ -508,6 +514,7 @@
         "</div>" +
         actionsHtml;
 
+      // Handle approval, rejection and completion.
       if (isPending) {
         art.querySelector(".oa-btn--approve").addEventListener("click", function () {
           if (
@@ -536,6 +543,7 @@
       }
 
       var openReviewBtn = art.querySelector(".oa-btn--open-review");
+      // Open the review form and validate the rating.
       var reviewReveal = art.querySelector(".oa-review-reveal");
       var reviewPanel = art.querySelector(".oa-review-form-panel");
       var reviewForm = art.querySelector("form.oa-review-form");
@@ -582,6 +590,7 @@
     }
   }
 
+  // Part 05. Page setup
   function init() {
     render();
   }

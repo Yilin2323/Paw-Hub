@@ -4,6 +4,7 @@
  */
 (function () {
   function initNotifications() {
+    // Part 01. Notification list and unread count
     var root = document.querySelector(".owner-notifications-page");
     if (!root) return;
 
@@ -30,6 +31,7 @@
       if (chip) chip.style.display = n === 0 ? "none" : "";
     }
 
+    // Part 02. Filter notifications
     function activeFilter() {
       var p = root.querySelector(".nt-pill.is-active[data-nt-filter]");
       return p ? p.getAttribute("data-nt-filter") : "all";
@@ -65,6 +67,7 @@
       window.PAWHUB_RELATIVE_TIME.startTicker(30000);
     }
 
+    // Part 03. Add incoming notifications
     document.addEventListener("pawhub:new-notification", function (ev) {
       var d = ev.detail;
       if (!list || !d) return;

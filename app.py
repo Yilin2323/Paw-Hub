@@ -1798,9 +1798,11 @@ def forgot_password_new():
 # endregion
 
 
-# region 11. Shared service formatting and booking validation
+# region 11. Service formatting and booking validation
 # Duration option values: shared by create-service validation, end-of-slot reminders, and DB rows.
 # Keep in sync with templates/create_service.html (name="duration" options).
+
+# this Dictionary maps the human-readable duration labels to Python timedelta objects for calculations.
 SERVICE_DURATION_TO_TIMEDELTA = {
     "30 Minutes": timedelta(minutes=30),
     "1 Hour": timedelta(hours=1),
@@ -1858,6 +1860,7 @@ def _parse_service_start(service_date, service_time):
     return None
 
 
+# Prevent siiter from booking overlapping services. This checks both confirmed bookings and pending applications (if include_pending=True). Adjacent slots are allowed (no overlap).
 def _sitter_booking_time_error(
     conn, sitter_id, service, service_id, *, include_pending=False
 ):
@@ -1894,6 +1897,7 @@ def _sitter_booking_time_error(
         booked_duration = _service_duration_to_timedelta(booking["duration"])
         if not booked_start or not booked_duration:
             return "An existing booking has invalid times. Please resolve it before booking another service."
+        # Time conflict check: if the new service starts before the existing booking ends, and the existing booking starts before the new service ends, there is a conflict.
         if start < booked_start + booked_duration and booked_start < end:
             if include_pending:
                 return "Time conflict: this service overlaps with an existing booking or pending application. You cannot apply for this service."
@@ -1984,6 +1988,7 @@ def _word_count(text):
     return len([w for w in str(text).split() if w])
 
 
+## Service Card Formatting for Owner and Sitter Views
 def _service_row_to_card(row):
     return {
         "id": row["service_id"],
@@ -2023,7 +2028,12 @@ def fetch_owner_service_partition(owner_id):
             """,
             (owner_id,),
         ).fetchall()
+
+        # Owner Status Classification Algorithm
+        # 1. 创建三个空 Lists，用来储存不同分类的 Service Cards。
         latest, upcoming, completed = [], [], []
+
+        # 2. 逐一检查 SQL 返回的每一条 Service Record。
         for r in rows:
             card = _service_row_to_card(r)
             st = (r["status"] or "").lower()
@@ -3378,6 +3388,7 @@ def fetch_sitter_service_partition(sitter_id):
         return {"browse": [], "upcoming": [], "completed": []}
     conn = get_db()
     try:
+        # Retrieve Pending Applications
         pending_rows = conn.execute(
             """
             SELECT service_id FROM applications
@@ -3385,7 +3396,10 @@ def fetch_sitter_service_partition(sitter_id):
             """,
             (sitter_id,),
         ).fetchall()
+
         pending_apply_ids = {int(r["service_id"]) for r in pending_rows}
+
+        # Retrieve Rejected Applications
         rejected_rows = conn.execute(
             """
             SELECT service_id FROM applications
@@ -3395,6 +3409,7 @@ def fetch_sitter_service_partition(sitter_id):
         ).fetchall()
         rejected_apply_ids = {int(r["service_id"]) for r in rejected_rows}
 
+        # Browse Available Services
         browse_rows = conn.execute(
             """
             SELECT s.*, u.username AS owner_name
@@ -3405,6 +3420,8 @@ def fetch_sitter_service_partition(sitter_id):
             """,
             (sitter_id,),
         ).fetchall()
+
+        # Upcoming and Completed Services for the Sitter
         up_rows = conn.execute(
             """
             SELECT s.*, u.username AS owner_name
@@ -3425,6 +3442,8 @@ def fetch_sitter_service_partition(sitter_id):
             """,
             (sitter_id,),
         ).fetchall()
+
+        # Sitter Listing Classification Algorithm
         browse_cards = []
         for r in browse_rows:
             sid_svc = int(r["service_id"])

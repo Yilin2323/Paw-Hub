@@ -1,4 +1,5 @@
 // Execute unchanged socket client with mocked transport/DOM; no live connection.
+// Part 01. Test live notifications with a mock socket
 const fs=require('node:fs'), vm=require('node:vm'), assert=require('node:assert/strict'), path=require('node:path');
 const handlers={}, emitted=[], toasts=[], events=[];
 const badge={textContent:'2',classList:{remove:c=>assert.equal(c,'d-none')}};

@@ -1,4 +1,5 @@
 (function () {
+  // Part 01. Chat controls
   var root = document.querySelector("[data-ph-chatbot]");
   if (!root) return;
 
@@ -17,6 +18,7 @@
   var MIN_W = 304;
   var MIN_H = 384;
 
+  // Part 02. Message bubbles and scrolling
   function scrollToBottom() {
     if (!messagesEl) return;
     messagesEl.scrollTop = messagesEl.scrollHeight;
@@ -50,6 +52,7 @@
     scrollToBottom();
   }
 
+  // Part 03. Open and close the chat
   function setOpen(open) {
     if (!panel || !toggleBtn) return;
     panel.classList.toggle("ph-chatbot-panel--closed", !open);
@@ -68,6 +71,7 @@
     }
   }
 
+  // Part 04. Save and restore panel size
   function saveCurrentSize() {
     if (!panel) return;
     try {
@@ -104,6 +108,7 @@
     return Math.max(MIN_H, window.innerHeight - 80);
   }
 
+  // Part 05. Send messages and display replies
   function removeTyping() {
     if (!messagesEl) return;
     var t = messagesEl.querySelector(".ph-chatbot-msg--typing");
@@ -146,6 +151,7 @@
     }
   });
 
+  // Part 06. Panel buttons, resizing and keyboard controls
   if (toggleBtn) {
     toggleBtn.addEventListener("click", function () {
       setOpen(true);

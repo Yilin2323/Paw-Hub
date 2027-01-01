@@ -2,6 +2,7 @@
  * Sitter services — browse open DB-backed listings; your jobs from server partition.
  */
 (function () {
+  // Part 01. Service options and listing data
   var applyModalBodyOverflow = "";
 
   /** Matches services.service_type CHECK and owner_services filter — always show all five. */
@@ -39,6 +40,7 @@
     return (p.browse || []).concat(p.upcoming || []).concat(p.completed || []);
   }
 
+  // Part 02. Application defaults and experience options
   function getApplyDefaults() {
     var d = window.PAWHUB_SITTER_APPLY_DEFAULTS;
     if (d && typeof d === "object") {
@@ -75,6 +77,7 @@
     }
   }
 
+  // Part 03. Open and close the application form
   function openApplyModal(serviceId) {
     var overlay = document.getElementById("ss-apply-overlay");
     var form = document.getElementById("ss-apply-form");
@@ -121,6 +124,7 @@
     }, 200);
   }
 
+  // Part 04. Word count and form controls
   function wireApplyModal() {
     var overlay = document.getElementById("ss-apply-overlay");
     var form = document.getElementById("ss-apply-form");
@@ -166,6 +170,7 @@
     });
   }
 
+  // Part 05. Service card details
   function appendServiceCardPetChips(parent, item) {
     var row = document.createElement("div");
     row.className = "os-card__chips";
@@ -252,6 +257,7 @@
     return ul;
   }
 
+  // Part 06. Expandable booking history
   function appendHistoryMetaItem(row, value) {
     if (!value || value === "—") return;
     var item = document.createElement("span");
@@ -313,6 +319,7 @@
     return wrap;
   }
 
+  // Part 07. Filter by pet, service and location
   function emptyPlaceholder(message) {
     var p = document.createElement("p");
     p.className = "os-empty";
@@ -357,6 +364,7 @@
   }
 
   /** Same rules for browse, upcoming, and completed so pills affect the whole page. */
+  // Filter items by the selected refine pill values (pet type, service type, location).
   function filterItemsByRefine(list) {
     var fv = getFilterValues();
     return list.filter(function (item) {
@@ -417,6 +425,7 @@
     );
   }
 
+  // Part 08. Available services and Apply buttons
   function renderLatest(container) {
     if (!container) return;
     container.innerHTML = "";
@@ -489,6 +498,7 @@
     });
   }
 
+  // Part 09. Upcoming bookings
   function renderUpcoming(container) {
     if (!container) return;
     container.innerHTML = "";
@@ -532,6 +542,7 @@
     });
   }
 
+  // Part 10. Completed services
   function renderCompleted(container) {
     if (!container) return;
     container.innerHTML = "";
@@ -570,6 +581,7 @@
     });
   }
 
+  // Part 11. Status tabs and URL updates
   function syncSitterPills() {
     var root = document.querySelector(".owner-services-page");
     if (!root) return;
@@ -612,6 +624,7 @@
     syncFromHash();
   }
 
+  // Part 12. Refresh and load service lists
   function refreshAll() {
     renderLatest(document.getElementById("ss-latest-root"));
     renderUpcoming(document.getElementById("ss-upcoming-root"));

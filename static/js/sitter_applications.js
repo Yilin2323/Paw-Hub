@@ -2,6 +2,7 @@
  * Sitter applications use the data supplied by the Flask template.
  */
 (function () {
+  // Part 01. Text, badges and pet icons
   function esc(s) {
     if (s == null) return "";
     return String(s)
@@ -24,6 +25,7 @@
     return Object.prototype.hasOwnProperty.call(icons, type) ? icons[type] : "🐾";
   }
 
+  // Part 02. Status filters and application counts
   function statusFilterFromHash() {
     var h = (window.location.hash || "").toLowerCase();
     if (h === "#sitter-applications-pending") return "pending";
@@ -68,6 +70,7 @@
     if (elR) elR.textContent = String(r);
   }
 
+  // Part 03. Build application cards
   function render() {
     var root = document.getElementById("sa-cards-root");
     if (!root) return;
@@ -244,6 +247,7 @@
     });
   }
 
+  // Part 04. Refresh the list when the URL changes
   function refreshView() {
     syncFilterPills();
     render();

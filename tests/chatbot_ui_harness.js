@@ -1,4 +1,5 @@
 // Runs the unchanged production script with a small isolated DOM test double.
+// Part 01. Test inputs and template
 const fs = require("node:fs");
 const vm = require("node:vm");
 const assert = require("node:assert/strict");
@@ -7,6 +8,7 @@ const input = JSON.parse(fs.readFileSync(0, "utf8"));
 const rootPath = path.resolve(__dirname, "..");
 const template = input.template;
 
+// Part 02. Simulated page elements
 let focused = null;
 class Element {
   constructor(tag = "div") {
@@ -85,6 +87,7 @@ document.querySelector = (selector) => (selector === "[data-ph-chatbot]" ? root 
 document.getElementById = (id) => elements[id] || null;
 document.createTextNode = (textContent) => ({ tagName: "#text", textContent });
 document.createElement = (tag) => new Element(tag);
+// Part 03. Mock browser and server responses
 const calls = [];
 const window = {
   innerWidth: 1200,
@@ -113,6 +116,7 @@ vm.runInNewContext(fs.readFileSync(path.join(rootPath, "static/js/chatbot.js"), 
   clearTimeout,
   localStorage: { getItem: () => null, setItem: () => {} },
 });
+// Part 04. Chat interactions and assertions
 async function ask(value, reply) {
   mockReply = reply;
   get("input").value = value;

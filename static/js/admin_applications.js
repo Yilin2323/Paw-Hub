@@ -2,6 +2,7 @@
  * Admin applications: server-rendered table; filter rows; modal from PAWHUB_ADMIN_APPLICATIONS.
  */
 (function () {
+  // Part 01. Application data and page elements
   var root = document.querySelector(".admin-applications-page");
   if (!root) return;
 
@@ -36,6 +37,7 @@
     return null;
   }
 
+  // Part 02. Search and filters
   function applyFilters() {
     if (!rows.length) return;
     var q = (searchEl && searchEl.value ? searchEl.value : "").trim().toLowerCase();
@@ -61,6 +63,7 @@
     }
   }
 
+  // Part 03. Application details dialog
   function openModal(a) {
     if (!modal || !modalBody) return;
     var statusLabel = escHtml(a.status);
@@ -130,6 +133,7 @@
     }, 200);
   }
 
+  // Part 04. Filter controls and application actions
   if (rows.length) {
     if (searchEl) {
       searchEl.addEventListener("input", applyFilters);

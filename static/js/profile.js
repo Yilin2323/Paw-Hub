@@ -4,6 +4,7 @@
  */
 (function () {
   function initProfilePage() {
+    // Part 01. Profile form and photo preview
     var input = document.getElementById("profile-photo-input");
     var preview = document.getElementById("profile-avatar-preview");
     var form = document.getElementById("profile-form");
@@ -22,6 +23,7 @@
       });
     }
 
+    // Part 02. Cancel changes and restore the original photo
     if (cancelBtn && form) {
       cancelBtn.addEventListener("click", function () {
         form.reset();

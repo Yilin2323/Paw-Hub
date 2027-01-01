@@ -8,6 +8,7 @@
  * message so all server-side alerts appear as polished popups.
  */
 (function () {
+  // Part 01. Toast settings and titles
   var DURATION_MS = 5000;
   var MAX_VISIBLE = 4;
 
@@ -60,6 +61,7 @@
     [/log.?out/i, "Signed Out"],
   ];
 
+  // Part 02. Format notification messages
   function inferTitle(message, category) {
     for (var i = 0; i < TITLE_MAP.length; i++) {
       if (TITLE_MAP[i][0].test(message)) return TITLE_MAP[i][1];
@@ -81,6 +83,7 @@
     return CONFIGS[t] ? t : "info";
   }
 
+  // Part 03. Limit and dismiss notifications
   function trimOldToasts(stack) {
     var all = stack.querySelectorAll(".ph-toast");
     if (all.length > MAX_VISIBLE) {
@@ -99,6 +102,7 @@
     }, 350);
   }
 
+  // Part 04. Display a toast
   function show(message, type, customTitle) {
     var stack = document.getElementById("ph-toast-stack");
     if (!stack) return;
@@ -146,6 +150,7 @@
   }
 
   /* Fire flash messages from server on page load. */
+  // Part 05. Show Flask messages on page load
   function fireServerFlash() {
     var el = document.getElementById("pawhub-flash-json");
     if (!el) return;

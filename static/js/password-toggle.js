@@ -1,3 +1,4 @@
+// Part 01. Show or hide each password
 document.addEventListener("DOMContentLoaded", () => {
   const toggles = document.querySelectorAll("[data-password-toggle]");
   const visibleIcon = '<i class="bi bi-eye-slash" aria-hidden="true"></i>';

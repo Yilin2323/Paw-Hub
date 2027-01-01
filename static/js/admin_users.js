@@ -3,6 +3,7 @@
  */
 (function () {
   function initAdminUsers() {
+    // Part 01. User search and role filters
     var root = document.querySelector(".admin-users-page");
     if (!root) return;
 
@@ -54,6 +55,7 @@
       filterSelect.addEventListener("change", applyFilters);
     }
 
+    // Part 02. Confirm suspension or reactivation
     root.querySelectorAll('form[action*="/suspend"]').forEach(function (form) {
       form.addEventListener("submit", function (e) {
         if (

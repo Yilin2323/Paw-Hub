@@ -2,6 +2,7 @@
  * Admin analytics 
  */
 (function () {
+  // Part 01. Analytics data and text helpers
   var data = window.PAWHUB_ADMIN_ANALYTICS;
   if (!data) return;
 
@@ -22,6 +23,7 @@
     if (el) el.textContent = text;
   }
 
+  // Part 02. Monthly registration chart
   function niceStep(maxValue) {
     var rough = Math.max(1, maxValue) / 4;
     var power = Math.pow(10, Math.floor(Math.log(rough) / Math.LN10));
@@ -73,6 +75,7 @@
       '<span class="dash-legend-dot" style="background:#3b82f6"></span>New users registered</span>';
   }
 
+  // Part 03. Sitter rankings
   function renderSitterRanking(ol, rows, emptyMessage) {
     if (!ol) return;
     if (!rows || !rows.length) {
@@ -101,6 +104,7 @@
       .join("");
   }
 
+  // Part 04. Popular services
   function renderPopularServices(ul) {
     if (!ul) return;
     var rows = data.popularServices || [];
@@ -149,6 +153,7 @@
     }
   }
 
+  // Part 05. Display totals and charts
   setText("aa-total-services", String(data.totalServices != null ? data.totalServices : "—"));
   setText(
     "aa-total-applications",
