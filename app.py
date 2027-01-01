@@ -1869,6 +1869,7 @@ def _sitter_booking_time_error(
     duration = _service_duration_to_timedelta(service["duration"])
     if not start or not duration:
         return "This service has invalid booking times. Please contact the owner."
+
     end = start + duration
     bookings = conn.execute(
         """
@@ -1878,6 +1879,8 @@ def _sitter_booking_time_error(
         """,
         (sitter_id, service_id),
     ).fetchall()
+
+    # Retrieve pending applications for this sitter, if requested. These are not confirmed bookings, but we still want to prevent overlapping applications.
     pending_bookings = []
     if include_pending:
         pending_bookings = conn.execute(
@@ -1890,7 +1893,11 @@ def _sitter_booking_time_error(
             """,
             (sitter_id, service_id),
         ).fetchall()
-    for booking in bookings + pending_bookings:
+
+    # Combine and Loop Through Bookings to Check for Time Conflicts
+    for booking in (
+        bookings + pending_bookings
+    ):  # merge confirmed and pending bookings lists
         booked_start = _parse_service_start(
             booking["service_date"], booking["service_time"]
         )
@@ -1898,6 +1905,7 @@ def _sitter_booking_time_error(
         if not booked_start or not booked_duration:
             return "An existing booking has invalid times. Please resolve it before booking another service."
         # Time conflict check: if the new service starts before the existing booking ends, and the existing booking starts before the new service ends, there is a conflict.
+        # Time conflict and Overlap Algorithm logic
         if start < booked_start + booked_duration and booked_start < end:
             if include_pending:
                 return "Time conflict: this service overlaps with an existing booking or pending application. You cannot apply for this service."
@@ -3493,10 +3501,12 @@ def fetch_sitter_service_partition(sitter_id):
             # continue means skip , so rejected and past services are not shown in browse cards
             card = _service_row_to_card_for_sitter(r)
             card["alreadyApplied"] = sid_svc in pending_apply_ids
+            # service card will check and show Time Conflict error
             card["applicationBlockedReason"] = (
                 _sitter_booking_time_error(
                     conn, sitter_id, r, sid_svc, include_pending=True
                 )
+                # if True, go to sitter_services.js
                 if not card["alreadyApplied"]
                 else None
             )
@@ -3568,6 +3578,7 @@ def sitter_services():
     )
 
 
+# Sitter apply job
 @app.route("/sitter/services/<int:sid>/apply", methods=["POST"])
 def sitter_apply_service(sid):
     sitter_id = session.get("user_id")
@@ -3575,6 +3586,7 @@ def sitter_apply_service(sid):
         flash("Please log in.", "danger")
         return redirect(url_for("login"))
 
+    # Retrieve and Validate Application Data
     name = (request.form.get("applicant_name") or "").strip()
     phone = (request.form.get("applicant_phone") or "").strip()
     gender = (request.form.get("applicant_gender") or "").strip()
@@ -3589,6 +3601,7 @@ def sitter_apply_service(sid):
     except (TypeError, ValueError):
         age = 0
 
+    # Collect validation errors
     errs = []
     if not name or len(name) > 120:
         errs.append("Name is required (max 120 characters).")
@@ -3607,6 +3620,7 @@ def sitter_apply_service(sid):
         flash(errs[0], "danger")
         return redirect(url_for("sitter_services"))
 
+    # Check service availability and apply
     conn = get_db()
     try:
         conn.execute("BEGIN IMMEDIATE")
@@ -3618,7 +3632,8 @@ def sitter_apply_service(sid):
             """,
             (sid,),
         ).fetchone()
-        # Business rules: can only apply to active listings, never own listing.
+
+        # prevent sitters from applying to their own services, and only allow applications for pending services
         if (
             not svc
             or svc["owner_id"] == sitter_id
@@ -3627,6 +3642,7 @@ def sitter_apply_service(sid):
             flash("This listing is not available to apply for.", "danger")
             return redirect(url_for("sitter_services"))
 
+        # Only allow one application per sitter per service
         dup = conn.execute(
             """
             SELECT 1 FROM applications
@@ -3639,6 +3655,7 @@ def sitter_apply_service(sid):
             flash("You have already applied for this service.", "warning")
             return redirect(url_for("sitter_services"))
 
+        # Time conflict check: prevent sitters from applying to overlapping services (including pending applications)
         time_error = _sitter_booking_time_error(
             conn, sitter_id, svc, sid, include_pending=True
         )
@@ -3669,11 +3686,12 @@ def sitter_apply_service(sid):
         conn.commit()
         flash("Application sent. The owner will review it.", "success")
         owner_uid = int(svc["owner_id"])
-        # Real-time notification helps owner see new applications quickly.
+
+        # Notify the owner that a new application has been submitted for their service
         create_notification(
             owner_uid,
             f"{name} would like to help with your {svc['service_type']} request for {svc['pet_type']}. "
-            "Open Applications whenever you're ready to read their note and respond.",
+            "Check out their application and get back to them!",
             "info",
         )
     except sqlite3.IntegrityError:

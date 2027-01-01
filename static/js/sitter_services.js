@@ -83,6 +83,9 @@
     var form = document.getElementById("ss-apply-form");
     if (!overlay || !form) return;
     var d = getApplyDefaults();
+
+    // JavaScript 根据当前选择的 Service ID 动态建立 URL。
+    // apply 
     form.action = "/sitter/services/" + encodeURIComponent(String(serviceId)) + "/apply";
     var nameEl = document.getElementById("ss-apply-name");
     var phoneEl = document.getElementById("ss-apply-phone");
@@ -460,8 +463,11 @@
       art.appendChild(head);
       art.appendChild(buildDetailsList(item));
 
+
       var actions = document.createElement("div");
       actions.className = "os-card__actions os-card__actions--end";
+
+      // if the sitter has already applied, show a disabled "Applied" button;
       if (item.alreadyApplied) {
         var done = document.createElement("button");
         done.type = "button";
