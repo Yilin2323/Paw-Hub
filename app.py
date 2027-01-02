@@ -2078,27 +2078,59 @@ def owner_service_complete(sid):
     try:
         meta = conn.execute(
             """
-            SELECT approved_sitter_id, service_type
+            SELECT approved_sitter_id, service_type, service_date, service_time
             FROM services
             WHERE service_id = ? AND owner_id = ?
             """,
             (sid, uid),
         ).fetchone()
+
+        # 先确认 service 存在，并属于当前 owner
+        if not meta:
+            flash("Service not found.", "danger")
+            return redirect(url_for("owner_applications"))
+
+        # _parse_service_start() 会把空时间当成 00:00，
+        # 因此这里先检查日期和时间是否都有填写
+        if not meta["service_date"] or not meta["service_time"]:
+            flash("Service date or time is missing.", "warning")
+            return redirect(url_for("owner_applications"))
+
+        service_start = _parse_service_start(
+            meta["service_date"],
+            meta["service_time"],
+        )
+
+        # 日期或时间格式无效时，不继续比较
+        # Error message is shown to the user, and they are redirected back to the applications page.
+        if not service_start:
+            flash("Service date or time is invalid.", "warning")
+            return redirect(url_for("owner_applications"))
+
+        current_time = datetime.now(KL_TZ).replace(tzinfo=None)
+
+        if service_start > current_time:
+            flash("Service has not started yet.", "warning")
+            return redirect(url_for("owner_applications"))
+
         if meta and meta["approved_sitter_id"]:
             sitter_uid = int(meta["approved_sitter_id"])
             svc_type = (meta["service_type"] or "service").strip()
+
+        # Update the service status to 'completed'
         cur = conn.execute(
             """
             UPDATE services SET status = 'completed'
-            WHERE service_id = ? AND owner_id = ?
+            WHERE service_id = ? AND owner_id = ? AND approved_sitter_id IS NOT NULL
               AND status IN ('approved', 'ongoing')
             """,
             (sid, uid),
         )
         conn.commit()
+
         if cur.rowcount:
             flash(
-                "Service marked as completed. Rate your sitter on this Applications page.",
+                "Service marked as completed. Kindly leave a review and rating for the sitter.",
                 "success",
             )
             if sitter_uid:
@@ -2406,6 +2438,9 @@ def create_service():
 
 
 # region 13. Owner applications, approval and rejection
+
+
+# Get the sitter rating and review for owner to view
 def _fetch_sitter_reputation_bundle(conn, sitter_id):
     """Average rating, count, and up to 3 most recent review snippets for a sitter."""
 
@@ -2446,6 +2481,8 @@ def _fetch_sitter_reputation_bundle(conn, sitter_id):
     return {"avgRating": avg, "reviewCount": cnt, "pastReviews": past}
 
 
+# Fetch all the applications for a given owner, including sitter info and review eligibility.
+# sent to owner_applications.html for rendering.
 def fetch_owner_applications_payload(owner_id):
     if not owner_id:
         return []
@@ -2568,6 +2605,7 @@ def owner_applications():
 
 
 @app.route("/owner/applications/<int:aid>/approve", methods=["POST"])
+# Use application ID (aid)
 def owner_application_approve(aid):
     owner_id = session.get("user_id")
     sitter_id = None
@@ -2588,11 +2626,15 @@ def owner_application_approve(aid):
             """,
             (aid,),
         ).fetchone()
+
+        # Ownership validation
         if not row or row["owner_id"] != owner_id:
             flash("Application not found.", "danger")
             return redirect(url_for("owner_applications"))
         sid = row["service_id"]
         sitter_id = row["sitter_id"]
+
+        # Status Validation
         if row["service_status"] != "pending" or row["application_status"] != "pending":
             flash("This application is no longer available for approval.", "warning")
             return redirect(url_for("owner_applications"))
@@ -2603,6 +2645,8 @@ def owner_application_approve(aid):
         svc_label = f"{row['service_type']} ({row['pet_type']})"
         # Only notify sitters still pending for this job — already-rejected sitters were
         # notified when the owner rejected them; do not send a duplicate when another wins.
+
+        # Auto reject all other pending applications for this service and notify those sitters that they were not selected.
         pending_other = conn.execute(
             """
             SELECT sitter_id FROM applications
@@ -2614,14 +2658,17 @@ def owner_application_approve(aid):
             int(rr["sitter_id"]) for rr in pending_other if rr["sitter_id"]
         ]
         # CRUD : Update the applications and services tables to reflect the approval decision.
+        # Reject
         conn.execute(
             "UPDATE applications SET status = 'rejected' WHERE service_id = ? AND application_id != ?",
             (sid, aid),
         )
+        # Approve
         conn.execute(
             "UPDATE applications SET status = 'approved' WHERE application_id = ?",
             (aid,),
         )
+        # Assign the sitter to the service and mark it as ongoing.
         conn.execute(
             """
             UPDATE services
@@ -2636,6 +2683,7 @@ def owner_application_approve(aid):
         )
     finally:
         conn.close()
+        # Notify the approved sitter and all other pending sitters that they were not selected.
     if sitter_id:
         create_notification(
             sitter_id,
@@ -2643,7 +2691,9 @@ def owner_application_approve(aid):
             "Check Applications for date, time, and any notes they left.",
             "success",
         )
+
     not_selected_msg = f"Your application for the {svc_label} was not selected."
+    # loop through the list of sitters who were not selected and send them a notification
     for other_sitter_id in notify_not_selected_sitter_ids:
         if sitter_id and int(other_sitter_id) == int(sitter_id):
             continue
@@ -2660,8 +2710,8 @@ def owner_application_reject(aid):
     try:
         row = conn.execute(
             """
-            SELECT a.application_id, a.sitter_id, s.owner_id, s.service_type, s.pet_type
-            FROM applications a
+            SELECT a.application_id, a.sitter_id, s.owner_id, s.service_type, s.pet_type, s.status AS service_status, a.status AS application_status
+            FROM applications a 
             INNER JOIN services s ON s.service_id = a.service_id
             WHERE a.application_id = ?
             """,
@@ -2670,6 +2720,11 @@ def owner_application_reject(aid):
         if not row or row["owner_id"] != owner_id:
             flash("Application not found.", "danger")
             return redirect(url_for("owner_applications"))
+
+        if row["service_status"] != "pending" or row["application_status"] != "pending":
+            flash("Application cannot be rejected.", "danger")
+            return redirect(url_for("owner_applications"))
+
         sitter_id = row["sitter_id"]
         svc_label = f"{row['service_type']} ({row['pet_type']})"
         conn.execute(

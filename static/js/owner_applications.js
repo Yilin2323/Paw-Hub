@@ -376,6 +376,7 @@
         pastHtml += "</ul></div>";
       }
 
+      // Determine if the application can be marked complete or if the job is done.
       var svcSt = (app.serviceStatus || "").toLowerCase();
       var canMarkComplete =
         isApproved && (svcSt === "ongoing" || svcSt === "approved");
@@ -530,6 +531,8 @@
         });
       }
 
+      // Handle marking the service as complete.
+      // when the service is marked complete, the frontend will sent a POST request to the server to update the service status.
       var markBtn = art.querySelector(".oa-btn--mark-complete");
       if (markBtn) {
         markBtn.addEventListener("click", function () {
