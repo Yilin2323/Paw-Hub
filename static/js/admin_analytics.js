@@ -104,7 +104,7 @@
       .join("");
   }
 
-  // Part 04. Popular services
+  // Part 04. Most Popular services
   function renderPopularServices(ul) {
     if (!ul) return;
     var rows = data.popularServices || [];
@@ -113,15 +113,18 @@
         '<li class="text-muted small">No completed services yet.</li>';
       return;
     }
+    // find max count to scale bar widths
+    // horizontal bar chart, each row has a label, count, and a bar that fills proportionally to the max count
     var maxC = Math.max.apply(
       null,
       rows.map(function (r) {
         return r.count || 0;
       })
     );
-    if (maxC <= 0) maxC = 1;
+    if (maxC <= 0) maxC = 1; // avoid divide by zero
     ul.innerHTML = rows
       .map(function (r) {
+        // algorithm to calculate percentage width of bar based on count and max count
         var pct = Math.round(((r.count || 0) / maxC) * 100);
         return (
           '<li class="mb-3">' +
@@ -166,6 +169,8 @@
 
   renderRegistrationChart(document.getElementById("aa-registration-chart"), data.monthlyRegistrations || []);
   renderLegend(document.getElementById("aa-registration-legend"));
+
+  // Part 06.  sitter rankings and popular services
   renderSitterRanking(
     document.getElementById("aa-top-sitters"),
     data.topSitters,

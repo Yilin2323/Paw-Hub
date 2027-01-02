@@ -3251,13 +3251,19 @@ def admin_application_delete(aid):
 
 
 # region 17. Admin analytics
+
+
+# get the current month key in YYYY-MM format for admin analytics
 def _admin_current_month_key():
     now = datetime.now()
     return f"{now.year:04d}-{now.month:02d}"
 
 
+# Arrange the months
 def _admin_month_key_range(start_ym, end_ym):
-    start = datetime.strptime(start_ym + "-01", "%Y-%m-%d")
+    start = datetime.strptime(
+        start_ym + "-01", "%Y-%m-%d"
+    )  # convert string to datetime object, -01 is added to add day to the string so that it can be parsed as a date. The format "%Y-%m-%d" specifies that the input string is in the format of year-month-day.
     end = datetime.strptime(end_ym + "-01", "%Y-%m-%d")
     if start > end:
         start, end = end, start
@@ -3265,15 +3271,19 @@ def _admin_month_key_range(start_ym, end_ym):
     out = []
     y, m = start.year, start.month
     end_y, end_m = end.year, end.month
+
+    # Loop through the months from the start month to the end month, appending each month in YYYY-MM format to the output list.
     while (y, m) <= (end_y, end_m):
         out.append(f"{y:04d}-{m:02d}")
         m += 1
+        # If the month exceeds 12, reset to January and increment the year.
         if m == 13:
             m = 1
             y += 1
     return out
 
 
+# Format the month key into a human-readable label for admin analytics
 def _admin_month_label(ym_key):
     return datetime.strptime(ym_key + "-01", "%Y-%m-%d").strftime("%b %Y")
 
@@ -3294,6 +3304,7 @@ def fetch_admin_analytics_payload():
 
         registrations = {}
         for row in conn.execute(
+            # strftime is used to format the created_at timestamp into a year-month string (YYYY-MM) for grouping registrations by month. The '+8 hours' adjustment is applied to account for timezone differences, ensuring that the registration counts reflect the correct local time in Kuala Lumpur (UTC+8).
             """
             SELECT strftime('%Y-%m', created_at, '+8 hours') AS ym, COUNT(*) AS c
             FROM users
@@ -3301,13 +3312,20 @@ def fetch_admin_analytics_payload():
             GROUP BY ym
             """
         ):
+            # append into the registrations dictionary with the year-month as the key and the count of registrations as the value.
             if row["ym"]:
                 registrations[row["ym"]] = int(row["c"])
 
+        # Determine the range of months to display in the analytics, from the earliest registration month to the current month.
+        # if there are no registrations, use the current month as the start month.
         current_ym = _admin_current_month_key()
-        active_months = sorted(registrations)
+        active_months = sorted(
+            registrations
+        )  # the earliest month is the first element in the sorted list of registration months.
         start_ym = active_months[0] if active_months else current_ym
         keys = _admin_month_key_range(start_ym, current_ym)
+
+        # Display monthly registration counts
         monthly_registrations = [
             {
                 "ym": ym,
@@ -3315,8 +3333,9 @@ def fetch_admin_analytics_payload():
                 "users": registrations.get(ym, 0),
             }
             for ym in keys
-        ]
+        ]  # give to admin_analytics.html and admin_analytics.js to render the monthly registration chart.
 
+        #  Query sitters with average rating and review count, ordered by avg rating desc, then count desc, then username asc.
         sitter_rows = conn.execute(
             """
             SELECT u.username AS un, u.user_id,
@@ -3329,13 +3348,16 @@ def fetch_admin_analytics_payload():
             """
         ).fetchall()
 
+        # Rank sitter rating
         top_sitters = []
         attention_sitters = []
         previous_score = None
         rank = 0
-        for position, row in enumerate(sitter_rows, start=1):
+        for position, row in enumerate(
+            sitter_rows, start=1
+        ):  # emumerate is to give the position rank
             score = (float(row["avg_r"]), int(row["n"]))
-            # Competition ranking: 1, 1, 3; equal scores share their place.
+            # if the score is same rank will not change, if score is different rank will change to position
             if score != previous_score:
                 rank = position
             previous_score = score
@@ -3345,12 +3367,14 @@ def fetch_admin_analytics_payload():
                 "reviewCount": score[1],
                 "rank": rank,
             }
+            # Top 3 sitters by rating, and sitters with avg rating < 3 for attention.
             if rank <= 3:
                 top_sitters.append(sitter)
             if score[0] < 3:
                 attention_sitters.append(sitter)
         attention_sitters.sort(key=lambda sitter: sitter["avgRating"])
 
+        # Most popular services rank
         popular_services = [
             {"serviceType": label, "count": count}
             for label, count in _admin_completed_job_counts(conn).items()

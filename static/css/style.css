@@ -4003,7 +4003,7 @@ body {
       }
     }
    /* ===================================================
-       Admin Analytics page
+       Admin Analytics 
        =================================================== */
        .admin-analytics-page .aa-stat-text-value {
         font-size: clamp(1.35rem, 3.2vw, 1.85rem);
@@ -4132,6 +4132,7 @@ body {
         border: 1px solid rgba(226, 232, 240, 0.95);
       }
   
+      /* Most Popular services - Horizontal bar chart */
       .admin-analytics-page .aa-analytics-bar-track {
         height: 0.45rem;
         border-radius: var(--radius-full);
