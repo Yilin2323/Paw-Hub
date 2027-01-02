@@ -135,6 +135,8 @@
         body: JSON.stringify({ message: message }),
         signal: controller.signal,
       });
+
+      // receive the JSON response and check for errors
       var data = await response.json();
       if (!data.reply) throw new Error("Missing reply");
       if (!response.ok) input.value = message;
@@ -142,7 +144,10 @@
     } catch (error) {
       input.value = message;
       appendBubble("bot", "Could not reach the assistant. Please try again.");
-    } finally {
+
+    }
+    // check if the response is not ok and display the error message from the server if available
+     finally {
       clearTimeout(timer);
       removeTyping();
       send.disabled = false;

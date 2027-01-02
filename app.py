@@ -3351,9 +3351,7 @@ def fetch_admin_analytics_payload():
         # Keep exactly three sitters in the top list.
         top_sitters = []
         attention_sitters = []
-        for position, row in enumerate(
-            sitter_rows, start=1
-        ):
+        for position, row in enumerate(sitter_rows, start=1):
             score = (float(row["avg_r"]), int(row["n"]))
             sitter = {
                 "username": row["un"],
@@ -3879,24 +3877,32 @@ def chatbot_message():
         return jsonify({"reply": "Your session has expired."}), 401
 
     payload = request.get_json(silent=True)
-    if not isinstance(payload, dict):
+    if not isinstance(payload, dict):  # Ensure JSON is an object
         return jsonify(reply="Invalid request."), 400
     message = payload.get("message")
-    if not isinstance(message, str) or not message.strip() or len(message) > 1000:
-        return jsonify(reply="Enter a question of up to 1,000 characters."), 400
+    if (
+        not isinstance(message, str) or not message.strip() or len(message) > 200
+    ):  # Ensure message is a non-empty string and within character limit
+        return jsonify(reply="Enter a question of up to 200 characters."), 400
 
-    if "history" in payload or "thread_id" in payload:
+    if (
+        "history" in payload or "thread_id" in payload
+    ):  # disallow frontend from sending history or thread_id to prevent tampering with the conversation context
         return jsonify(reply="Invalid request."), 400
 
     try:
         reply = reply_to(message.strip(), session["role"], session["user_id"])
+        # reply to 调用 ai assistant to generate a response based on the user's message, role, and user ID. The reply is expected to be a string containing the assistant's response.
+
     except Exception as exc:
         app.logger.warning("Assistant unavailable (%s)", type(exc).__name__)
         return (
             jsonify(reply="The assistant is unavailable. Please try again later."),
             503,
         )
-    return jsonify(reply=reply)
+    return jsonify(
+        reply=reply
+    )  # Return the assistant's reply as a JSON response to the frontend, which can then display it in the chat interface.
 
 
 # endregion
