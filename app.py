@@ -2153,6 +2153,8 @@ def owner_service_complete(sid):
 @app.route("/owner/services/<int:sid>/review", methods=["POST"])
 def owner_service_review(sid):
     owner_id = session.get("user_id")
+
+    # received from the form submission
     raw_rating = request.form.get("rating")
     comment = (request.form.get("review_comment") or "").strip()
     try:
@@ -2163,8 +2165,12 @@ def owner_service_review(sid):
     if rating < 1 or rating > 5:
         flash("Rating must be between 1 and 5.", "danger")
         return redirect(url_for("owner_applications") + "#applications-approved")
-    if len(comment) > 2000:
-        flash("Review comment is too long (max 2000 characters).", "danger")
+    if len(comment) > 200:
+        flash("Review comment is too long (max 200 characters).", "danger")
+        return redirect(url_for("owner_applications") + "#applications-approved")
+
+    if (rating == 1 or rating == 2) and not comment:
+        flash("Please give a comment.", "danger")
         return redirect(url_for("owner_applications") + "#applications-approved")
 
     conn = get_db()
@@ -2189,6 +2195,8 @@ def owner_service_review(sid):
         if not sitter_id:
             flash("This service has no assigned sitter to review.", "danger")
             return redirect(url_for("owner_applications") + "#applications-approved")
+
+        # Check for duplicate review submission
         dup = conn.execute(
             "SELECT 1 FROM reviews WHERE service_id = ?",
             (sid,),
@@ -2204,7 +2212,7 @@ def owner_service_review(sid):
             (sid, owner_id, sitter_id, rating, comment or None),
         )
         conn.commit()
-        flash("Thanks — your review was saved.", "success")
+        flash("Thanks for your feedback!", "success")
         create_notification(
             int(sitter_id),
             f"The pet parent just left you a {rating}-star review.",
@@ -2453,10 +2461,13 @@ def _fetch_sitter_reputation_bundle(conn, sitter_id):
         (sitter_id,),
     ).fetchone()
 
+    # Calculate average rating and count, rounding to 1 decimal place for display.
     cnt = int(agg["c"] or 0)
     avg = None
     if cnt > 0 and agg["avg_r"] is not None:
         avg = round(float(agg["avg_r"]), 1)
+
+    # Display up to 3 most recent reviews for the sitter, ordered by creation date descending.
     rev_rows = conn.execute(
         """
         SELECT rating, review_comment, created_at
