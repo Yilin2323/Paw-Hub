@@ -4024,68 +4024,44 @@ body {
         box-shadow: 0 8px 20px rgba(13, 148, 136, 0.14);
       }
 
-      .admin-analytics-page .admin-analytics-line-grid {
-        stroke: var(--color-gray-200);
-        stroke-width: 1;
-      }
-
-      .admin-analytics-page .admin-analytics-line-axis {
-        fill: var(--color-gray-500);
-        font-size: 11px;
-        font-family: var(--font-family);
-      }
-
-      .admin-analytics-page .admin-analytics-line-area {
-        opacity: 0.14;
-      }
-
-      .admin-analytics-page .admin-analytics-line-area--services {
-        fill: #3b82f6;
-      }
-
-      .admin-analytics-page .admin-analytics-line-area--applications {
-        fill: #0d9488;
-      }
-
-      .admin-analytics-page .admin-analytics-line-point {
-        stroke: #ffffff;
-        stroke-width: 2;
-      }
-
-      .admin-analytics-page .admin-analytics-line-point--services {
-        fill: #3b82f6;
-      }
-
-      .admin-analytics-page .admin-analytics-line-point--applications {
-        fill: #0d9488;
-      }
-
-      .admin-analytics-page .admin-analytics-line-value {
-        font-size: 11px;
-        font-weight: 700;
-        font-family: var(--font-family);
-      }
-
-      .admin-analytics-page .admin-analytics-line-value--services {
-        fill: #2563eb;
-      }
-
-      .admin-analytics-page .admin-analytics-line-value--applications {
-        fill: #0f766e;
-      }
-  
       .admin-analytics-chart-wrap {
-        width: 100%;
-        min-height: 220px;
+        display: flex;
+        overflow-x: auto;
+        padding: 28px 0 8px;
+        font-size: 0.85rem;
       }
-  
-      .admin-analytics-line-svg {
-        width: 100%;
-        height: auto;
-        display: block;
-        max-height: 320px;
+
+      .registration-month {
+        flex: 1 0 88px;
+        text-align: center;
       }
-  
+
+      .registration-track {
+        display: flex;
+        justify-content: center;
+        align-items: flex-end;
+        height: 200px;
+        border-bottom: 1px solid #cbd5e1;
+        margin-bottom: 8px;
+      }
+
+      .registration-bar {
+        position: relative;
+        width: 60%;
+        max-width: 64px;
+        background: #3b82f6;
+        border-radius: 4px 4px 0 0;
+      }
+
+      .registration-count {
+        position: absolute;
+        bottom: 100%;
+        left: 50%;
+        transform: translateX(-50%);
+        color: #2563eb;
+        font-weight: 600;
+      }
+
       .admin-analytics-line-legend .dash-legend-dot {
         width: 0.65rem;
         height: 0.65rem;

@@ -23,49 +23,40 @@
     if (el) el.textContent = text;
   }
 
-  // Part 02. Monthly registration chart
-  function niceStep(maxValue) {
-    var rough = Math.max(1, maxValue) / 4;
-    var power = Math.pow(10, Math.floor(Math.log(rough) / Math.LN10));
-    var ratio = rough / power;
-    if (ratio <= 1) return power;
-    if (ratio <= 2) return 2 * power;
-    if (ratio <= 5) return 5 * power;
-    return 10 * power;
+  // Both charts scale each count against the largest count in that chart.
+  function barPercentage(count, maxCount) {
+    if (maxCount === 0) return 0;
+    return (count / maxCount) * 100;
   }
 
+  // Part 02. Monthly registrations use vertical bars.
   function renderRegistrationChart(container, trend) {
     if (!container) return;
-    if (!trend || !trend.length) {
-      container.innerHTML = '<p class="text-muted small mb-0">No registration data available yet.</p>';
+    if (!trend.length) {
+      container.textContent = "No registration data available yet.";
+      container.setAttribute("aria-label", container.textContent);
       return;
     }
-    var counts = trend.map(function (month) { return Number(month.users) || 0; });
-    var step = Math.max(1, niceStep(Math.max.apply(null, counts)));
-    var maxY = Math.max(step, Math.ceil(Math.max.apply(null, counts) / step) * step);
-    var width = Math.max(800, trend.length * 85 + 66);
-    var height = 280, left = 46, top = 28, bottom = 224;
-    var slot = (width - left - 20) / trend.length;
-    var barWidth = Math.min(64, slot * 0.6);
-    function yAt(value) { return bottom - (bottom - top) * value / maxY; }
-    var markup = '';
-    for (var tick = 0; tick <= maxY; tick += step) {
-      var y = yAt(tick);
-      markup += '<line class="admin-analytics-line-grid" x1="' + left + '" y1="' + y + '" x2="' + (width - 20) + '" y2="' + y + '"/>' +
-        '<text class="admin-analytics-line-axis" x="' + (left - 8) + '" y="' + (y + 4) + '" text-anchor="end">' + tick + '</text>';
-    }
-    trend.forEach(function (month, index) {
-      var x = left + slot * (index + 0.5);
-      var value = counts[index];
-      markup += '<rect x="' + (x - barWidth / 2) + '" y="' + yAt(value) + '" width="' + barWidth + '" height="' + (bottom - yAt(value)) + '" rx="4" fill="#3b82f6"><title>' + esc(month.label) + ': ' + value + ' new users</title></rect>' +
-        '<text class="admin-analytics-line-value admin-analytics-line-value--services" x="' + x + '" y="' + (yAt(value) - 8) + '" text-anchor="middle">' + value + '</text>' +
-        '<text class="admin-analytics-line-axis" x="' + x + '" y="254" text-anchor="middle">' + esc(month.label) + '</text>';
+
+    var counts = trend.map(function (month) { return month.users; });
+    var maxCount = Math.max(...counts);
+    container.innerHTML = trend.map(function (month) {
+      var height = barPercentage(month.users, maxCount);
+      return `
+        <div class="registration-month">
+          <div class="registration-track">
+            <div class="registration-bar" style="height: ${height}%">
+              <span class="registration-count">${month.users}</span>
+            </div>
+          </div>
+          <span>${esc(month.label)}</span>
+        </div>`;
+    }).join("");
+
+    var summary = trend.map(function (month) {
+      return month.label + ": " + month.users + " new users";
     });
-    container.style.overflowX = 'auto';
-    container.setAttribute('aria-label', 'Monthly user registrations. ' + trend.map(function (month, index) {
-      return month.label + ': ' + counts[index] + ' new users';
-    }).join('; '));
-    container.innerHTML = '<svg class="admin-analytics-line-svg" style="min-width:' + width + 'px" viewBox="0 0 ' + width + ' ' + height + '" aria-hidden="true">' + markup + '</svg>';
+    container.setAttribute("aria-label", "Monthly user registrations. " + summary.join("; "));
   }
 
   function renderLegend(legendEl) {
@@ -113,19 +104,12 @@
         '<li class="text-muted small">No completed services yet.</li>';
       return;
     }
-    // find max count to scale bar widths
-    // horizontal bar chart, each row has a label, count, and a bar that fills proportionally to the max count
-    var maxC = Math.max.apply(
-      null,
-      rows.map(function (r) {
-        return r.count || 0;
-      })
-    );
-    if (maxC <= 0) maxC = 1; // avoid divide by zero
+    var counts = rows.map(function (row) { return row.count; });
+    var maxCount = Math.max(...counts);
     ul.innerHTML = rows
       .map(function (r) {
         // algorithm to calculate percentage width of bar based on count and max count
-        var pct = Math.round(((r.count || 0) / maxC) * 100);
+        var pct = barPercentage(r.count, maxCount);
         return (
           '<li class="mb-3">' +
           '<div class="d-flex justify-content-between small mb-1">' +
@@ -147,7 +131,7 @@
       window.requestAnimationFrame(function () {
         ul.querySelectorAll(".aa-analytics-bar-fill").forEach(function (bar, i) {
           var row = rows[i];
-          var pct = Math.round(((row.count || 0) / maxC) * 100);
+          var pct = barPercentage(row.count, maxCount);
           window.setTimeout(function () {
             bar.style.width = pct + "%";
           }, 40 + i * 70);
