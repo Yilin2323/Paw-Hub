@@ -52,7 +52,8 @@ def answer(state: ChatState):
     reply = get_model().invoke([prompt, *history, question])
     if not reply.text.strip():
         raise RuntimeError("Empty assistant response")
-    # Only successful exchanges enter the rolling three-pair context.
+    # Only successful exchanges enter the rolling three-pair context
+    # append the new question with the past assistant reply to the conversation history, keeping only the last 6 messages (3 pairs of question and answer) to maintain context without exceeding memory limits.
     return {"messages": Overwrite([*history, question, reply][-6:])}
 
 
