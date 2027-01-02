@@ -233,6 +233,7 @@
     });
   }
 
+  // Star rating 
   function initStarRating(wrap) {
     var container = wrap.querySelector(".oa-star-rating");
     var hidden = wrap.querySelector(".oa-rating-hidden");
@@ -431,6 +432,7 @@
             }
             actionsHtml += "</div>";
           } else {
+            
             actionsHtml =
               '<div class="oa-card__actions oa-card__actions--review">' +
               '<div class="oa-review-reveal">' +
@@ -440,7 +442,7 @@
               '<div class="oa-review-form-panel__inner">' +
               '<p class="oa-review-form-panel__title">Your review</p>' +
               '<form method="post" action="/owner/services/' +
-              esc(String(app.serviceId)) +
+              esc(String(app.serviceId)) + 
               '/review" class="oa-review-form">' +
               '<label class="oa-review-form__label">Your rating</label>' +
               buildStarField() +
@@ -449,7 +451,7 @@
               '">Comment <span class="oa-label-opt">(optional)</span></label>' +
               '<textarea class="oa-review-form__textarea" id="oa-comment-' +
               esc(String(app.applicationId)) +
-              '" name="review_comment" rows="3" maxlength="2000" placeholder="How did the service go?"></textarea>' +
+              '" name="review_comment" rows="3" maxlength="200" placeholder="How did the service go?"></textarea>' +
               '<div class="oa-review-form__actions">' +
               '<button type="submit" class="oa-cta-pill oa-cta-pill--green">Save review</button>' +
               "</div></form></div></div></div>";
@@ -566,7 +568,7 @@
         reviewForm.addEventListener("submit", function (ev) {
           var hid = reviewForm.querySelector(".oa-rating-hidden");
           if (!hid || !hid.value) {
-            ev.preventDefault();
+            ev.preventDefault(); // Prevent form submission if no rating is selected.
             if (window.PAWHUB_TOAST) {
               window.PAWHUB_TOAST.show("Please choose a star rating before submitting.", "warning");
             }

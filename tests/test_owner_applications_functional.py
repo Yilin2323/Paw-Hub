@@ -403,8 +403,8 @@ class OwnerApplicationsFunctionalTests(unittest.TestCase):
             ({"rating": "0"}, "Rating must be between 1 and 5."),
             ({"rating": "6"}, "Rating must be between 1 and 5."),
             (
-                {"rating": "5", "review_comment": "x" * 2001},
-                "Review comment is too long (max 2000 characters).",
+                {"rating": "5", "review_comment": "x" * 201},
+                "Review comment is too long (max 200 characters).",
             ),
         ]:
             with self.subTest(form_kind=message, rating=form["rating"]):

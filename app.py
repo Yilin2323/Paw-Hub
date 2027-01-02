@@ -2494,6 +2494,7 @@ def _fetch_sitter_reputation_bundle(conn, sitter_id):
 
 # Fetch all the applications for a given owner, including sitter info and review eligibility.
 # sent to owner_applications.html for rendering.
+# sent to owner_application json API for dynamic updates.
 def fetch_owner_applications_payload(owner_id):
     if not owner_id:
         return []
