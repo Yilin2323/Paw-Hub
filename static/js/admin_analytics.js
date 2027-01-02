@@ -23,7 +23,7 @@
     if (el) el.textContent = text;
   }
 
-  // Both charts scale each count against the largest count in that chart.
+  // Both bar charts scale each count against the largest count in that chart.
   function barPercentage(count, maxCount) {
     if (maxCount === 0) return 0;
     return (count / maxCount) * 100;
@@ -38,9 +38,11 @@
       return;
     }
 
+    // 第一步取得 [10, 5, 0]，第二步找到最大值 10。
     var counts = trend.map(function (month) { return month.users; });
     var maxCount = Math.max(...counts);
     container.innerHTML = trend.map(function (month) {
+      // algorithm to calculate percentage height of bar based on count and max count
       var height = barPercentage(month.users, maxCount);
       return `
         <div class="registration-month">
