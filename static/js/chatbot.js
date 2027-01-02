@@ -129,18 +129,18 @@
       controller.abort();
     }, 30000);
     try {
-      var response = await fetch(postUrl, {
+      var response = await fetch(postUrl, { // send the message to the backend for processing
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ message: message }),
         signal: controller.signal,
       });
 
-      // receive the JSON response and check for errors
+      // receive the JSON response and display the response
       var data = await response.json();
       if (!data.reply) throw new Error("Missing reply");
       if (!response.ok) input.value = message;
-      appendBubble("bot", data.reply);
+      appendBubble("bot", data.reply); // display in the chatbot interface
     } catch (error) {
       input.value = message;
       appendBubble("bot", "Could not reach the assistant. Please try again.");
