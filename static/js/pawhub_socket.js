@@ -7,15 +7,19 @@
  */
 // Part 01. Live notifications and unread badge
 (function () {
+
+  // get the logged-in user ID from base.html
   var uid = window.PAWHUB_USER_ID;
   if (uid === null || uid === undefined) return;
 
+  // pop up a toast notification using PAWHUB_TOAST
   function showToast(message, type, title) {
     if (window.PAWHUB_TOAST) {
       window.PAWHUB_TOAST.show(message, type, title || null);
     }
   }
 
+  // when new notification is received bump unread badge
   function bumpUnreadBadge() {
     var b = document.getElementById("pawhub-notif-badge");
     if (!b) return;
@@ -25,19 +29,25 @@
     b.classList.remove("d-none");
   }
 
+  // create Socket.IO connection with websocket and polling transports (fallback)
   var socket = io({ transports: ["websocket", "polling"] });
 
-  socket.on("connect", function () {
-    socket.emit("join", { user_id: uid });
+  // join the room for this user when connected
+  socket.on("connect", function () { // on means listen for event
+    socket.emit("join", { user_id: uid }); // emit means send event to server
   });
 
+  // receive new_notification event from server, show toast and bump badge
   socket.on("new_notification", function (data) {
-    if (!data || !data.message) return;
+    if (!data || !data.message) return; // if no message, ignore
+
+    // if have message, show toast and bump badge
     showToast(
       data.message,
       data.type || data.notif_type || "info",
       data.title
     );
+
     bumpUnreadBadge();
     try {
       document.dispatchEvent(new CustomEvent("pawhub:new-notification", { detail: data }));

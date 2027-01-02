@@ -68,8 +68,9 @@
     }
 
     // Part 03. Add incoming notifications
+    // new-notification
     document.addEventListener("pawhub:new-notification", function (ev) {
-      var d = ev.detail;
+      var d = ev.detail; // build notification row from this data
       if (!list || !d) return;
       var placeholder = list.querySelector("p.text-muted");
       if (placeholder) placeholder.remove();

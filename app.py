@@ -72,6 +72,9 @@ def get_db():
 
 # region 03. Real-time notifications and Socket.IO
 # --- Real-time notifications (Flask-SocketIO + SQLite `notifications` table) ---
+
+
+# Define a Socket.IO room for each user (owner or sitter) to receive notifications.
 def notification_user_room(user_id: int) -> str:
     """One Socket.IO room per recipient: user_<id> (owner or sitter)."""
     return f"user_{int(user_id)}"
@@ -87,6 +90,9 @@ def _notification_title_fallback(notif_type, message):
     if nt == "danger":
         return "Important"
     return "Update"
+
+
+# 只需要调用 create_notification(user_id, message, notif_type) 即可发送通知给指定用户
 
 
 def create_notification(user_id, message, notif_type="info"):
@@ -139,6 +145,7 @@ def create_notification(user_id, message, notif_type="info"):
         "created_at": created,
         "created_at_iso": ts_row["iso"],
     }
+    # emit means send event to the room for this user (owner or sitter)
     socketio.emit("new_notification", payload, room=notification_user_room(uid))
     return new_id
 
@@ -149,6 +156,7 @@ def _socket_on_connect():
     print(f"[notifications] socket connect sid={request.sid}")
 
 
+# received user id from pawhub_socket.js, "join"
 @socketio.on("join")
 def _socket_on_join(data):
     """Client emits { user_id }; must match logged-in session, then join user_<id>."""
@@ -172,6 +180,7 @@ def _socket_on_join(data):
 def count_unread_notifications(user_id):
     if not user_id:
         return 0
+
     conn = get_db()
     try:
         row = conn.execute(
@@ -3900,6 +3909,7 @@ def _format_notification_created_at(val):
         return s[:19] if len(s) > 10 else "—"
 
 
+# newest notification displayed on top
 def fetch_notifications_for_user(user_id):
     if not user_id:
         return []
@@ -3910,7 +3920,7 @@ def fetch_notifications_for_user(user_id):
             SELECT notification_id, title, message, notif_type, is_read, created_at
             FROM notifications
             WHERE user_id = ?
-            ORDER BY notification_id DESC
+            ORDER BY notification_id DESC 
             """,
             (user_id,),
         ).fetchall()
@@ -3941,6 +3951,7 @@ def notifications():
     return render_template("notifications.html", notifications=rows)
 
 
+# Update notification read status (mark as read) for a specific notification ID
 @app.route("/notifications/<int:nid>/read", methods=["POST"])
 def notification_mark_read(nid):
     uid = session.get("user_id")
