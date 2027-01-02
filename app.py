@@ -884,7 +884,6 @@ def _signup_form_state(
     phone="",
     role="",
     gender="",
-    terms_checked=False,
 ):
     """Template context to repopulate signup after validation errors (never passwords)."""
     return {
@@ -893,7 +892,6 @@ def _signup_form_state(
         "signup_phone": phone,
         "signup_role": role,
         "signup_gender": gender,
-        "signup_terms": bool(terms_checked),
     }
 
 
@@ -943,14 +941,9 @@ def signup():
             phone=phone,
             role=role,
             gender=gender,
-            terms_checked=request.form.get("terms") == "on",
         )
 
         # --- Step 2: Validate each field one by one ---
-
-        if request.form.get("terms") != "on":
-            flash("Please accept the Terms of Service and Privacy Policy.", "danger")
-            return render_template("signup.html", **form_ctx)
 
         if role not in ("owner", "sitter"):
             flash("Please select a valid account role.", "danger")
@@ -3051,6 +3044,7 @@ def fetch_admin_users_lists():
         conn.close()
 
 
+## Admin users page context for rendering,
 def get_admin_users_context():
     owners, sitters = fetch_admin_users_lists()
     rows = sorted(owners + sitters, key=lambda r: r["username"].lower())

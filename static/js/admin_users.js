@@ -63,7 +63,7 @@
             "Suspend this user? They will not be able to sign in until an administrator reactivates the account."
           )
         ) {
-          e.preventDefault();
+          e.preventDefault(); // stops the form submission if admin click on cancel 
         }
       });
     });
