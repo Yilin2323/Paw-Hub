@@ -4265,8 +4265,12 @@ def run_booking_reminder_job():
     One day before the booked service date (Kuala Lumpur calendar): notify owner and
     assigned sitter once per service via create_notification (Socket.IO when online).
     """
+
+    # Algorithm to calcute the next day in Kuala Lumpur timezone and fetch services scheduled for that day
     today_kl = datetime.now(KL_TZ).date()
-    booking_day_str = (today_kl + timedelta(days=1)).isoformat()
+    booking_day_str = (
+        today_kl + timedelta(days=1)
+    ).isoformat()  # Get the next day in ISO format (YYYY-MM-DD)
     conn = get_db()
     try:
         rows = conn.execute(
@@ -4280,7 +4284,8 @@ def run_booking_reminder_job():
               AND IFNULL(booking_reminder_sent, 0) = 0
             """,
             (booking_day_str,),
-        ).fetchall()
+        ).fetchall()  # Fetch all services scheduled for the next day that are approved or ongoing and have an assigned sitter, and for which a booking reminder has not yet been sent.
+
         for r in rows:
             sid = int(r["service_id"])
             oid = int(r["owner_id"])
@@ -4310,6 +4315,7 @@ def run_booking_reminder_job():
         conn.close()
 
 
+# Reminder to owner when a service has reached its scheduled end (start + duration) in Kuala Lumpur wall time.
 def run_service_end_reminder_job():
     """
     After scheduled end (start + duration in Kuala Lumpur wall time): notify the pet owner
@@ -4344,7 +4350,7 @@ def run_service_end_reminder_job():
             loc_phrase = f" ({loc})" if loc else ""
             msg = (
                 f"Your {st} on {date_disp} at {time_disp}{loc_phrase} has reached its scheduled end. "
-                "Open Applications → Approved to mark the visit complete, then leave a star rating and review for your sitter."
+                " Mark it as complete and then leave a rating and review for your sitter."
             )
             try:
                 create_notification(oid, msg, "info")
