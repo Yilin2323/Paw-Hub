@@ -3335,7 +3335,7 @@ def fetch_admin_analytics_payload():
             for ym in keys
         ]  # give to admin_analytics.html and admin_analytics.js to render the monthly registration chart.
 
-        #  Query sitters with average rating and review count, ordered by avg rating desc, then count desc, then username asc.
+        # Query sitters by average rating, review count, then alphabetical username.
         sitter_rows = conn.execute(
             """
             SELECT u.username AS un, u.user_id,
@@ -3348,27 +3348,21 @@ def fetch_admin_analytics_payload():
             """
         ).fetchall()
 
-        # Rank sitter rating
+        # Keep exactly three sitters in the top list.
         top_sitters = []
         attention_sitters = []
-        previous_score = None
-        rank = 0
         for position, row in enumerate(
             sitter_rows, start=1
-        ):  # emumerate is to give the position rank
+        ):
             score = (float(row["avg_r"]), int(row["n"]))
-            # if the score is same rank will not change, if score is different rank will change to position
-            if score != previous_score:
-                rank = position
-            previous_score = score
             sitter = {
                 "username": row["un"],
                 "avgRating": round(score[0], 2),
                 "reviewCount": score[1],
-                "rank": rank,
+                "rank": position,
             }
-            # Top 3 sitters by rating, and sitters with avg rating < 3 for attention.
-            if rank <= 3:
+            # Keep list length at three. SQL orders equal ratings alphabetically.
+            if len(top_sitters) < 3:
                 top_sitters.append(sitter)
             if score[0] < 3:
                 attention_sitters.append(sitter)
